@@ -1,3 +1,4 @@
+import { isPrintAvailable } from "@/lib/release-scope";
 import { recallPrintPdf } from "@/lib/album-print/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -7,6 +8,7 @@ type Props = {
 };
 
 export async function GET(request: Request, { params }: Props) {
+  if (!isPrintAvailable()) return new Response("見つかりません。", { status: 404 });
   const { petId, albumId } = await params;
   const fingerprint = new URL(request.url).searchParams.get("fingerprint") ?? "";
   const supabase = await createClient();

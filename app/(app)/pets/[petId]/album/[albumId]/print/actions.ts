@@ -1,5 +1,6 @@
 "use server";
 
+import { isPrintAvailable } from "@/lib/release-scope";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadActiveDraft } from "@/app/(app)/album-draft-service";
@@ -97,6 +98,7 @@ async function fontReadyMap(styleIds: TextStyleId[]) {
 }
 
 export async function inspectAlbumPrint(petId: string, albumId: string): Promise<AlbumPrintResult> {
+  if (!isPrintAvailable()) return { ok: false, message: "印刷機能は現在公開していません。", issues: [], fingerprint: null, href: null, contentHash: null, ordered: false, stale: false, snapshotId: null };
   const owned = await ownedAlbum(albumId, petId);
   if (!owned) return { ok: false, message: "アルバムが見つかりません。", issues: [], fingerprint: null, href: null, contentHash: null, ordered: false, stale: false, snapshotId: null };
   if (selectPrintSource({ albumStatus: owned.album.status, hasPaidOrder: owned.hasPaidOrder }) === "order-snapshot") {
@@ -127,6 +129,7 @@ export async function inspectAlbumPrint(petId: string, albumId: string): Promise
 }
 
 export async function generateAlbumPrint(petId: string, albumId: string): Promise<AlbumPrintResult> {
+  if (!isPrintAvailable()) return { ok: false, message: "印刷機能は現在公開していません。", issues: [], fingerprint: null, href: null, contentHash: null, ordered: false, stale: false, snapshotId: null };
   const owned = await ownedAlbum(albumId, petId);
   if (!owned) return { ok: false, message: "アルバムが見つかりません。", issues: [], fingerprint: null, href: null, contentHash: null, ordered: false, stale: false, snapshotId: null };
   if (selectPrintSource({ albumStatus: owned.album.status, hasPaidOrder: owned.hasPaidOrder }) === "order-snapshot") {
@@ -337,6 +340,7 @@ async function imageFacts(input: PrintSnapshotInput) {
 }
 
 export async function startAlbumCheckout(petId: string, albumId: string): Promise<{ ok: boolean; message: string | null; href: string | null }> {
+  if (!isPrintAvailable()) return { ok: false, message: "印刷注文は現在公開していません。", href: null };
   const owned = await ownedAlbum(albumId, petId);
   if (!owned) return { ok: false, message: "アルバムが見つかりません。", href: null };
   if (selectPrintSource({ albumStatus: owned.album.status, hasPaidOrder: owned.hasPaidOrder }) === "order-snapshot") {

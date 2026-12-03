@@ -1,5 +1,6 @@
 "use server";
 
+import { isPrintAvailable } from "@/lib/release-scope";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -54,7 +55,7 @@ export async function createCheckoutSession(
   // Production pricing/provider requirements are not confirmed yet. Keep the
   // checkout route available, but never create a real charge behind a fake
   // production price. TEST additionally requires a Stripe test secret.
-  if (!canCreatePrintCheckout(getPrintCommerceMode())) {
+  if (!isPrintAvailable() || !canCreatePrintCheckout(getPrintCommerceMode())) {
     return { error: "印刷注文は現在準備中です。印刷プレビューは引き続きご利用いただけます。" };
   }
 

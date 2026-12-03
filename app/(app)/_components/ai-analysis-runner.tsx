@@ -44,6 +44,7 @@ export function AIAnalysisRunner() {
       clearTimeout(timer);
       if (!disposed && delay > 0) timer = setTimeout(tick, delay);
     }
+    const preparingAlbum = () => pathname.endsWith("/album/new") && document.querySelector('[data-album-preparing="true"]') !== null;
     async function tick() {
       if (disposed || running || uploading || document.visibilityState !== "visible") return;
       running = true;
@@ -54,7 +55,7 @@ export function AIAnalysisRunner() {
         const batch = async () => {
           const state = await requestQueue("GET");
           if (disposed || document.visibilityState !== "visible" || !state.ready || state.stopped) return state;
-          if (!shouldContinueIntake(processed.current, true)) return { ...state, stopped: true };
+          if (!shouldContinueIntake(processed.current, true, false, preparingAlbum())) return { ...state, stopped: true };
           setOrganizing(true);
           const preferred = lastStage.current === "semantic" ? "intelligence" : "semantic";
           const next = await requestQueue("POST", preferred);
@@ -77,7 +78,7 @@ export function AIAnalysisRunner() {
         consecutiveFailures.current = 0;
         if (state.changed) router.refresh();
         const waitMs = state.waitMs ?? 0;
-        if (shouldContinueIntake(processed.current, Boolean(state.ready), state.stopped)) {
+        if (shouldContinueIntake(processed.current, Boolean(state.ready), state.stopped, preparingAlbum())) {
           schedule(waitMs || PHOTO_INTAKE_CONFIG.runnerDelayMs);
         } else if (!state.stopped && state.ready) {
           timer = setTimeout(() => {

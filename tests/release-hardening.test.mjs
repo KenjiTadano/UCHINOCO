@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 test("production dependencies are pinned to the patched Next.js line", async () => {
   const pkg = JSON.parse(await readFile("./package.json", "utf8"));
-  assert.match(pkg.dependencies.next, /^\^?16\.4\./);
-  assert.equal(pkg.devDependencies["eslint-config-next"], "16.4.0");
+  assert.equal(pkg.dependencies.next, "16.4.5");
+  assert.equal(pkg.devDependencies["eslint-config-next"], "16.4.5");
 });
 
 test("all dev pages share a fail-closed production allowlist boundary", async () => {

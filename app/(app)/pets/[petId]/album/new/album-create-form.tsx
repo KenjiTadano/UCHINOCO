@@ -300,7 +300,7 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
   }
 
   return (
-    <main className="ai-gen-page ai-gen-page--form">
+    <main className="ai-gen-page ai-gen-page--form" data-album-preparing={Boolean(intent?.phase === "preparing" && !recovery)}>
       <header className="ai-gen-header">
         <Link href={backHref} className="ai-gen-header-side ai-gen-back ds-focus" aria-label="戻る">
           <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />

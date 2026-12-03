@@ -15,7 +15,7 @@ test("Task077 A/B: public Pricing shows the real monthly plan and account-aware 
   assert.match(pricing, /\/signup\?next=%2Fplus/);
   assert.match(pricing, /\/login\?next=%2Fplus/);
   assert.match(checkoutCta, /PLUSにアップグレード/);
-  assert.match(checkoutCta, /disabled=\{pending\}/);
+  assert.match(checkoutCta, /disabled=\{pending \|\| !isCommerceAvailable\(\)\}/);
 });
 
 test("Task077 B/G: auth return paths are local allowlisted routes, never external redirects", () => {

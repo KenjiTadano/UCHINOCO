@@ -1,5 +1,7 @@
 "use server";
 
+import { isCommerceAvailable } from "@/lib/release-scope";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { loadUserEntitlements } from "@/lib/entitlements-server";
@@ -14,6 +16,7 @@ export async function startPlusCheckout(
   _state: PlusCheckoutState,
   formData: FormData,
 ): Promise<PlusCheckoutState> {
+  if (!isCommerceAvailable()) return { error: "PLUSのお申し込みは現在準備中です。" };
   const next = safeAppReturnPath(String(formData.get("next") ?? "")) ?? "/settings/billing";
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

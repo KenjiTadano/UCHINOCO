@@ -1,5 +1,6 @@
 "use client";
 
+import { isPrintAvailable } from "@/lib/release-scope";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -43,7 +44,7 @@ export type PageEditScreenProps = {
 
 function spreadPageLabel(index: number): string {
   const start = index * 2 + 1;
-  return `${start}-${start + 1}`;
+  return `${start}–${start + 1}ページ`;
 }
 
 function layoutRecommendationLabel(rank: number | null, category: string) {
@@ -134,7 +135,7 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
   const totalSpreads = view?.spreads.length ?? 0;
   const totalPages = Math.max(totalSpreads * 2, 2);
   const pageStart = activeSpreadIndex * 2 + 1;
-  const pageLabel = `${pageStart} - ${pageStart + 1} / ${totalPages}`;
+  const pageLabel = `${pageStart}–${pageStart + 1}ページ / 全${totalPages}ページ`;
   const choices = editor ? layoutChoices(editor.frames.length, editor.layoutId, spread?.layoutRanking ?? null) : [];
   const visibleChoices = showAllLayouts ? choices : choices.slice(0, 4);
   const usedIds = new Set(editor?.frames.map((frame) => frame.photoId) ?? []);
@@ -302,15 +303,16 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
   return (
     <main className="page-edit-page" data-testid="page-edit-draft" data-readonly={readonly ? "true" : "false"} data-spread-count={totalSpreads} data-photo-count={view ? editorPhotoIds(view).length : 0}>
       <header className="page-edit-header">
-        <Link href={backHref} onClick={(event) => { event.preventDefault(); void leaveEditor(backHref); }} className="page-edit-header-side page-edit-back ds-focus" aria-label="戻る" data-testid="page-edit-back">
-          <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
+        <Link href={backHref} onClick={(event) => { event.preventDefault(); void leaveEditor(backHref); }} className="page-edit-header-side page-edit-back ds-focus" aria-label="編集一覧へ戻る" data-testid="page-edit-back">
+          <ChevronLeft size={16} strokeWidth={1.8} aria-hidden="true" />
+          編集一覧へ
         </Link>
         <div className="editor-history-heading">
           <h1 className="page-edit-header-title">ページを編集</h1>
           <EditorHistoryControls canUndo={draft.canUndo} canRedo={draft.canRedo} disabled={readonly || !view} onUndo={() => revealSpread(draft.undo())} onRedo={() => revealSpread(draft.redo())} />
         </div>
-        <Link href={doneHref} onClick={(event) => { event.preventDefault(); void leaveEditor(doneHref); }} className="page-edit-header-side page-edit-done ds-focus" data-testid="page-edit-done">
-          完了
+        <Link href={doneHref} onClick={(event) => { event.preventDefault(); void leaveEditor(doneHref); }} className="page-edit-header-side page-edit-done ds-focus" data-testid="page-edit-done" aria-label="編集を終えて編集一覧へ戻る">
+          編集を終える
         </Link>
       </header>
 
@@ -325,7 +327,7 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
               {pageLabel}
             </p>
             <p className="page-edit-save" data-testid="page-edit-save" data-state={readonly ? "error" : draft.saveState} aria-live="polite">
-              {readonly ? "注文済みのため編集できません" : saveStatusLabel(draft.saveState)}
+              {readonly ? "注文済みのため編集できません" : `自動保存：${saveStatusLabel(draft.saveState)}`}
               {draft.error ? <span data-testid="page-edit-save-error"> {draft.error}</span> : null}
               {!readonly && draft.saveState === "error" ? (
                 <button type="button" className="page-edit-save-retry" data-testid="page-edit-retry" onClick={draft.retry}>
@@ -333,15 +335,6 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
                 </button>
               ) : null}
             </p>
-            {draft.saveState === "saving" ? (
-              <p className="page-edit-print-pending" data-testid="page-edit-print-pending">
-                保存中
-              </p>
-            ) : (
-              <Link href={printHref} className="page-edit-print-link ds-focus" data-testid="page-edit-print">
-                印刷プレビュー
-              </Link>
-            )}
 
             <div className="page-edit-stage">
               <button type="button" className="page-edit-arrow page-edit-arrow-left ds-focus" aria-label="前の見開き" data-testid="page-edit-arrow-prev" onClick={() => selectSpread(activeSpreadIndex - 1)} disabled={activeSpreadIndex <= 0}>
@@ -382,19 +375,25 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
               </button>
             </div>
 
-            <section className="page-edit-element-tools" aria-label="ページ要素" data-testid="page-edit-element-tools">
+            <nav className="page-edit-primary-tools" aria-label="写真とレイアウトの編集">
+              <a href="#page-edit-photos-heading" className="ds-focus">写真を変更</a>
+              <a href="#page-edit-layouts-heading" className="ds-focus">レイアウトを変更</a>
+            </nav>
+            {selectedFrame || selectedElement ? <p className="page-edit-selection" role="status">{selectedFrame ? `写真${(editor?.frames.findIndex((frame) => frame.id === selectedFrame.id) ?? 0) + 1}を選択中` : selectedElement?.type === "text" ? "文字を選択中" : selectedElement?.type === "stamp" ? "スタンプを選択中" : "装飾を選択中"}</p> : null}
+            <section className="page-edit-element-tools" aria-label="文字と装飾を追加" data-testid="page-edit-element-tools">
+              <h2 className="page-edit-tools-heading">文字・装飾・背景</h2>
               <div className="page-edit-element-add-row">
                 <button type="button" className="page-edit-element-add ds-focus" data-testid="page-edit-add-text" disabled={readonly} onClick={() => addElement("text")}>
-                  <Type size={16} aria-hidden="true" /> テキスト
+                  <Type size={16} aria-hidden="true" /> 文字を追加
                 </button>
                 <button type="button" className={`page-edit-element-add ds-focus${addPanel === "stamp" ? " is-selected" : ""}`} data-testid="page-edit-add-stamp" disabled={readonly} aria-expanded={addPanel === "stamp"} onClick={() => setAddPanel((current) => (current === "stamp" ? null : "stamp"))}>
-                  <Star size={16} aria-hidden="true" /> スタンプ
+                  <Star size={16} aria-hidden="true" /> スタンプを追加
                 </button>
                 <button type="button" className={`page-edit-element-add ds-focus${addPanel === "decoration" ? " is-selected" : ""}`} data-testid="page-edit-add-decoration" disabled={readonly} aria-expanded={addPanel === "decoration"} onClick={() => setAddPanel((current) => (current === "decoration" ? null : "decoration"))}>
-                  <Shapes size={16} aria-hidden="true" /> 装飾
+                  <Shapes size={16} aria-hidden="true" /> 装飾を追加
                 </button>
                 <button type="button" className={`page-edit-element-add ds-focus${addPanel === "background" ? " is-selected" : ""}`} data-testid="page-edit-change-background" disabled={readonly} aria-expanded={addPanel === "background"} onClick={() => setAddPanel((current) => (current === "background" ? null : "background"))}>
-                  <Palette size={16} aria-hidden="true" /> 背景
+                  <Palette size={16} aria-hidden="true" /> 背景を変更
                 </button>
                 <button
                   type="button"
@@ -409,7 +408,7 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
                     setAddPanel((current) => (current === "recommendation" ? null : "recommendation"));
                   }}
                 >
-                  <Sparkles size={16} aria-hidden="true" /> AIおすすめ
+                  <Sparkles size={16} aria-hidden="true" /> 装飾の提案
                 </button>
                 {recommendationElements.length > 0 ? (
                   <button type="button" className="page-edit-reset ds-focus" data-testid="page-edit-clear-ai-decorations" disabled={readonly} onClick={removeAIRecommendations}>
@@ -686,10 +685,10 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
               </section>
             ) : null}
 
-            <div className="page-edit-thumbs" role="tablist" aria-label="見開き一覧" data-testid="page-edit-thumbs">
+            <div className="page-edit-thumbs" role="group" aria-label="編集するページを選ぶ" data-testid="page-edit-thumbs">
               {view.spreads.map((item, index) => {
                 return (
-                  <button key={item.id} type="button" className={`book-spread-thumb page-edit-thumb${index === activeSpreadIndex ? " is-selected" : ""}`} aria-pressed={index === activeSpreadIndex} data-testid="book-spread-thumb" data-selected={index === activeSpreadIndex ? "true" : "false"} onClick={() => selectSpread(index)}>
+                  <button key={item.id} type="button" className={`book-spread-thumb page-edit-thumb ds-focus${index === activeSpreadIndex ? " is-selected" : ""}`} aria-label={`${spreadPageLabel(index)}を編集${index === activeSpreadIndex ? "（選択中）" : ""}`} aria-pressed={index === activeSpreadIndex} data-testid="book-spread-thumb" data-selected={index === activeSpreadIndex ? "true" : "false"} onClick={() => selectSpread(index)}>
                     <span className="book-spread-thumb-frame">
                       <DraftSpreadThumbnail spread={item.id === spread.id ? { ...item, elements: previewElements, backgrounds: previewBackgrounds ?? item.backgrounds } : item} previewUrls={view.previewUrls} />
                     </span>
@@ -702,7 +701,7 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
             <section className="page-edit-photos" aria-labelledby="page-edit-photos-heading">
               <div className="page-edit-section-head">
                 <h2 id="page-edit-photos-heading" className="page-edit-section-title">
-                  このページの写真（{editor.frames.length}枚）
+                  この見開きの写真（{editor.frames.length}枚）
                 </h2>
                 <span className="page-edit-section-actions">
                   {editor.frames.some((frame) => frame.cropOverridden) ? (
@@ -786,9 +785,9 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
                   ) : null}
                 </span>
               </div>
-              <div className="page-edit-layout-list" role="listbox" aria-label="レイアウト" data-testid="page-edit-layouts">
+              <div className="page-edit-layout-list" role="group" aria-label="レイアウト" data-testid="page-edit-layouts">
                 {visibleChoices.map((option) => (
-                  <button key={option.id} type="button" role="option" aria-selected={editor.layoutId === option.id} data-testid={`page-edit-layout-${option.id}`} className={`page-edit-layout-card${editor.layoutId === option.id ? " is-selected" : ""} ds-focus`} disabled={readonly} onClick={() => draft.setLayout(spread.id, option.id)}>
+                  <button key={option.id} type="button" aria-pressed={editor.layoutId === option.id} data-testid={`page-edit-layout-${option.id}`} className={`page-edit-layout-card${editor.layoutId === option.id ? " is-selected" : ""} ds-focus`} disabled={readonly} onClick={() => draft.setLayout(spread.id, option.id)}>
                     <LayoutSchema frames={option.frames} textSlots={option.textSlots} />
                     <span className="page-edit-layout-label">{option.label}</span>
                     <span className="page-edit-layout-meta" data-ai-rank={option.aiRank ?? undefined} data-ai-score={option.aiScore ?? undefined}>
@@ -798,6 +797,17 @@ export function PageEditScreen({ view: initialView, albumId, readonly, loadError
                 ))}
               </div>
             </section>
+
+            <p className="page-edit-guidance">{readonly ? "編集一覧から仕上がりを確認できます。" : "変更は自動保存されます。編集を終えると編集一覧へ戻り、仕上がりを確認できます。"}</p>
+            {!isPrintAvailable() ? null : draft.saveState === "saving" ? (
+              <p className="page-edit-print-pending" data-testid="page-edit-print-pending">
+                保存後に印刷品質を確認できます
+              </p>
+            ) : (
+              <Link href={printHref} className="page-edit-print-link ds-focus" data-testid="page-edit-print">
+                印刷品質を確認
+              </Link>
+            )}
 
             <PagePolishControls
               spreadId={spread.id}

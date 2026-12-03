@@ -1,3 +1,4 @@
+import { isPrintAvailable } from "@/lib/release-scope";
 import { mapDraftCoverRow, toCoverEditor } from "@/lib/album-persistence/cover";
 import Image from "next/image";
 import Link from "next/link";
@@ -200,7 +201,7 @@ export default async function AlbumDetailPage({ params, searchParams }: Props) {
         periodMonthLabel={periodLabels.monthLabel}
         coverDateLabel={periodLabels.coverDateLabel}
         backHref={`/pets/${petId}/album`}
-        editHref={savedDraft ? `${base}/pages/edit` : `${base}/edit`}
+        editHref={`${base}/edit`}
         printHref={savedDraft ? `${base}/print` : null}
         acceptAction={acceptAlbumDraft.bind(null, petId, albumId)}
         regenerateAction={regenerateAlbumDraft.bind(null, petId, albumId)}
@@ -274,7 +275,7 @@ export default async function AlbumDetailPage({ params, searchParams }: Props) {
           </Link>
         </div>
       )}
-      {latestOrder?.status === "failed" && (
+      {isPrintAvailable() && latestOrder?.status === "failed" && (
         <div className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm">
           <p className="font-semibold text-danger">お支払いを確認できませんでした</p>
           <Link href={`/pets/${petId}/album/${albumId}/product`} className="mt-1 inline-block text-xs font-medium text-danger underline underline-offset-2">
@@ -286,9 +287,9 @@ export default async function AlbumDetailPage({ params, searchParams }: Props) {
       {album.status !== "ordered" ? (
         <>
           {/* Photobook CTA */}
-          <Link href={`/pets/${petId}/album/${albumId}/product`} className="app-button-primary flex items-center justify-center gap-2" aria-label={`${album.title || "このアルバム"}をフォトブックにする`}>
+          {isPrintAvailable() ? (<Link href={`/pets/${petId}/album/${albumId}/product`} className="app-button-primary flex items-center justify-center gap-2" aria-label={`${album.title || "このアルバム"}をフォトブックにする`}>
             フォトブックにする
-          </Link>
+          </Link>) : null}
 
           {/* Title edit */}
           <section aria-labelledby="album-title-heading" className="app-card-flat grid gap-4">

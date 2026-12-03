@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronLeft, Image as ImageIcon, X } from "lucide-react";
 import type { CoverSeed } from "@/app/(app)/album-draft-service";
 import {
@@ -64,6 +64,11 @@ export function CoverEditScreen({
   const cover = draft.cover;
   const [tab, setTab] = useState<TabId>("design");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const photoButton = useRef<HTMLButtonElement>(null);
+  const closePicker = () => {
+    setPickerOpen(false);
+    photoButton.current?.focus();
+  };
   const templateId = cover?.templateId ?? "simple";
   const colorId = cover?.colorId ?? "white";
   const titleMain = cover?.title ?? "";
@@ -84,10 +89,11 @@ export function CoverEditScreen({
           href={backHref}
           onClick={(event) => { event.preventDefault(); void leaveEditor(backHref); }}
           className="cover-edit-header-side cover-edit-back ds-focus"
-          aria-label="戻る"
+          aria-label="編集一覧へ戻る"
           data-testid="cover-edit-back"
         >
-          <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
+          <ChevronLeft size={16} strokeWidth={1.8} aria-hidden="true" />
+          編集一覧へ
         </Link>
         <div className="editor-history-heading">
           <h1 className="cover-edit-header-title">表紙を編集</h1>
@@ -103,9 +109,10 @@ export function CoverEditScreen({
           href={doneHref}
           onClick={(event) => { event.preventDefault(); void leaveEditor(doneHref); }}
           className="cover-edit-header-side cover-edit-done ds-focus"
+          aria-label="編集を終えて編集一覧へ戻る"
           data-testid="cover-edit-done"
         >
-          完了
+          編集を終える
         </Link>
       </header>
 
@@ -124,13 +131,14 @@ export function CoverEditScreen({
           </p>
         ) : (
           <>
+            <p className="cover-edit-section-label">表紙（おもて面）</p>
             <p
               className="page-edit-save"
               data-testid="cover-edit-save"
               data-state={readonly ? "error" : draft.saveState}
               aria-live="polite"
             >
-              {readonly ? "注文済みのため編集できません" : saveStatusLabel(draft.saveState)}
+              {readonly ? "注文済みのため編集できません" : `自動保存：${saveStatusLabel(draft.saveState)}`}
               {draft.error ? <span data-testid="cover-edit-save-error"> {draft.error}</span> : null}
               {!readonly && draft.saveState === "error" ? (
                 <button type="button" className="page-edit-save-retry" data-testid="cover-edit-retry" onClick={draft.retry}>
@@ -161,6 +169,7 @@ export function CoverEditScreen({
                 imagePath={originalSignedObjectPath(coverSrc ?? "")}
               >
                 <button
+                  ref={photoButton}
                   type="button"
                   className="cover-edit-change-photo ds-focus"
                   data-testid="cover-edit-change-photo"
@@ -173,7 +182,7 @@ export function CoverEditScreen({
               </AlbumCoverBook>
             </div>
 
-            <div className="cover-edit-tabs" role="tablist" aria-label="表紙編集">
+            <div className="cover-edit-tabs" role="group" aria-label="編集する項目">
               {(
                 [
                   { id: "design", label: "デザイン" },
@@ -184,8 +193,7 @@ export function CoverEditScreen({
                 <button
                   key={t.id}
                   type="button"
-                  role="tab"
-                  aria-selected={tab === t.id}
+                  aria-pressed={tab === t.id}
                   data-testid={`cover-edit-tab-${t.id}`}
                   className={`cover-edit-tab${tab === t.id ? " is-selected" : ""} ds-focus`}
                   onClick={() => setTab(t.id)}
@@ -202,6 +210,7 @@ export function CoverEditScreen({
                     <li key={tpl.id}>
                       <button
                         type="button"
+                        aria-label={`デザイン：${tpl.label}`}
                         data-testid={`cover-edit-template-${tpl.id}`}
                         className={`cover-edit-template-card${templateId === tpl.id ? " is-selected" : ""} ds-focus`}
                         aria-pressed={templateId === tpl.id}
@@ -231,13 +240,12 @@ export function CoverEditScreen({
 
                 <div className="cover-edit-colors">
                   <h2 className="cover-edit-colors-title">表紙の色</h2>
-                  <div className="cover-edit-swatches" role="listbox" aria-label="表紙の色">
+                  <div className="cover-edit-swatches" role="group" aria-label="表紙の色">
                     {COVER_COLORS.map((c) => (
                       <button
                         key={c.id}
                         type="button"
-                        role="option"
-                        aria-selected={colorId === c.id}
+                        aria-pressed={colorId === c.id}
                         aria-label={c.label}
                         data-testid={`cover-edit-color-${c.id}`}
                         className={`cover-edit-swatch${colorId === c.id ? " is-selected" : ""} ds-focus`}
@@ -289,6 +297,7 @@ export function CoverEditScreen({
                 <p className="cover-edit-field-hint">上部の表紙プレビューにすぐ反映されます</p>
               </section>
             ) : null}
+            <p className="cover-edit-guidance">{readonly ? "編集一覧から仕上がりを確認できます。" : "変更は自動保存されます。編集を終えると編集一覧へ戻り、仕上がりを確認できます。"}</p>
           </>
         )}
       </div>
@@ -300,12 +309,30 @@ export function CoverEditScreen({
           aria-modal="true"
           aria-labelledby="cover-edit-picker-title"
           data-testid="cover-edit-picker"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              closePicker();
+            } else if (event.key === "Tab") {
+              const controls = event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled]):not([tabindex="-1"])');
+              const first = controls[0];
+              const last = controls[controls.length - 1];
+              if (event.shiftKey && event.target === first) {
+                event.preventDefault();
+                last?.focus();
+              } else if (!event.shiftKey && event.target === last) {
+                event.preventDefault();
+                first?.focus();
+              }
+            }
+          }}
         >
           <button
             type="button"
             className="cover-edit-picker-backdrop"
-            aria-label="閉じる"
-            onClick={() => setPickerOpen(false)}
+            aria-label="写真を変更せずに閉じる"
+            tabIndex={-1}
+            onClick={closePicker}
           />
           <div className="cover-edit-picker-sheet">
             <div className="cover-edit-picker-head">
@@ -315,13 +342,14 @@ export function CoverEditScreen({
               <button
                 type="button"
                 className="cover-edit-picker-close ds-focus"
-                aria-label="閉じる"
-                onClick={() => setPickerOpen(false)}
+                aria-label="写真を変更せずに閉じる"
+                autoFocus
+                onClick={closePicker}
               >
                 <X size={18} strokeWidth={1.9} aria-hidden="true" />
               </button>
             </div>
-            <p className="cover-edit-picker-hint">アルバム内の写真から選びます</p>
+            <p className="cover-edit-picker-hint">写真を選ぶとすぐに反映され、自動保存されます。</p>
             {cover.photoOverridden ? (
               <button
                 type="button"
@@ -329,24 +357,28 @@ export function CoverEditScreen({
                 data-testid="cover-edit-reset-photo"
                 onClick={() => {
                   draft.setPhoto(null);
-                  setPickerOpen(false);
+                  closePicker();
                 }}
               >
                 最初の写真に戻す
               </button>
             ) : null}
+            {candidates.length === 0 ? <p className="cover-edit-picker-hint">選べる写真がありません。写真を変更せずに閉じられます。</p> : null}
             <ul className="cover-edit-picker-grid">
-              {candidates.map((c) => (
+              {candidates.map((c, index) => (
                 <li key={c.id}>
                   <button
                     type="button"
                     className={`cover-edit-picker-item${cover.photoId === c.id ? " is-used" : ""} ds-focus`}
+                    aria-label={`${index + 1}枚目の写真${cover.photoId === c.id ? "（現在の表紙）" : ""}`}
+                    aria-pressed={cover.photoId === c.id}
                     data-testid={`cover-edit-picker-item-${c.id}`}
                     onClick={() => {
                       draft.setPhoto(c.id, c.src);
-                      setPickerOpen(false);
+                      closePicker();
                     }}
                   >
+                    {cover.photoId === c.id ? <span className="cover-edit-picker-selected">選択中</span> : null}
                     <Image
                       src={c.thumb || c.src}
                       alt={c.alt}

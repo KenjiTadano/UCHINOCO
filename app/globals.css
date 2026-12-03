@@ -2620,7 +2620,7 @@ button:disabled,
   }
   .ai-complete-header {
     display: grid;
-    grid-template-columns: 76px 1fr 76px;
+    grid-template-columns: 112px minmax(0, 1fr);
     align-items: center;
     min-height: 56px;
     padding: 12px 18px 10px;
@@ -2628,12 +2628,14 @@ button:disabled,
   .ai-complete-header-side {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
     text-decoration: none;
     color: var(--foreground);
   }
   .ai-complete-back {
     justify-content: flex-start;
+    gap: 2px;
+    font-size: 13px;
   }
   .ai-complete-edit {
     justify-content: flex-end;
@@ -2717,7 +2719,7 @@ button:disabled,
     display: grid;
     width: 100%;
     max-width: 278px;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr;
     margin: 10px 0 0;
     padding: 0;
     list-style: none;
@@ -2793,6 +2795,26 @@ button:disabled,
     font-weight: 600;
     text-decoration: none;
   }
+  .ai-complete-recreate {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--foreground);
+    background: var(--surface);
+    font-size: 13px;
+  }
+  .ai-complete-print-note { text-align: center; font-size: 12px; }
+  .ai-complete-print-note p { margin: 8px 0 0; }
+  .ai-complete-print-link { display: inline-flex; min-height: 44px; gap: 8px; align-items: center; color: var(--foreground); text-underline-offset: 4px; }
+  .ai-complete-other-actions { margin-top: 8px; border-top: 1px solid var(--border); font-size: 13px; }
+  .ai-complete-other-actions summary { min-height: 44px; padding: 12px 4px; cursor: pointer; }
+  .ai-complete-other-actions form { margin-top: 8px; }
+  .ai-complete-plan-note { margin: 12px 0 0; color: var(--foreground); text-align: center; font-size: 13px; }
   .ai-complete-highlights {
     width: 100%;
     max-width: 340px;
@@ -2845,7 +2867,7 @@ button:disabled,
   }
   .album-preview-header {
     display: grid;
-    grid-template-columns: 76px 1fr 76px;
+    grid-template-columns: 94px minmax(0, 1fr) 94px;
     align-items: center;
     min-height: 48px;
     padding: 8px 14px 2px;
@@ -2853,7 +2875,9 @@ button:disabled,
   .album-preview-header-side {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
+    gap: 2px;
+    font-size: 13px;
     text-decoration: none;
     color: var(--foreground);
   }
@@ -2862,7 +2886,7 @@ button:disabled,
   }
   .album-preview-edit {
     justify-content: flex-end;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 500;
   }
   .album-preview-header-title {
@@ -2872,6 +2896,29 @@ button:disabled,
     font-weight: 600;
     line-height: 1.3;
   }
+  .album-preview-intro {
+    margin: 4px 16px 12px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--foreground);
+  }
+  .album-preview-print-note {
+    margin-top: 16px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--foreground);
+  }
+  .album-preview-print-note p { margin: 0; }
+  .album-preview-print-note a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    color: var(--foreground);
+    text-underline-offset: 4px;
+  }
+  .album-preview-section-nav button:disabled { opacity: 0.45; cursor: default; }
+  .album-preview-section-nav button[aria-pressed="true"] { border-color: var(--brand-terracotta); }
   .album-preview-body {
     display: flex;
     flex: 1;
@@ -2884,7 +2931,7 @@ button:disabled,
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.04em;
-    color: #8a7c74;
+    color: var(--foreground);
   }
   .album-preview-stage {
     position: relative;
@@ -3490,15 +3537,17 @@ button:disabled,
   }
   .album-edit-header {
     display: grid;
-    grid-template-columns: 76px 1fr 76px;
+    grid-template-columns: 1fr 1fr;
     align-items: center;
-    min-height: 52px;
-    padding: 10px 16px 6px;
+    gap: 4px 12px;
+    padding: 12px 16px 6px;
   }
   .album-edit-header-side {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
+    gap: 4px;
+    font-size: 13px;
     text-decoration: none;
     color: var(--foreground);
   }
@@ -3506,12 +3555,19 @@ button:disabled,
     justify-content: flex-start;
   }
   .album-edit-preview {
-    justify-content: flex-end;
-    font-size: 14px;
+    justify-content: center;
+    justify-self: end;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    font-size: 13px;
     font-weight: 600;
-    color: var(--brand-terracotta);
+    color: var(--brand-terracotta-strong);
   }
   .album-edit-header-title {
+    grid-row: 1;
+    grid-column: 1 / -1;
     margin: 0;
     text-align: center;
     font-size: 16px;
@@ -3543,7 +3599,7 @@ button:disabled,
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 34px;
+    min-height: 44px;
     padding: 0 12px;
     border-radius: 9999px;
     background: #fff;
@@ -3558,41 +3614,41 @@ button:disabled,
     display: grid;
     width: 100%;
     max-width: 360px;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 4px;
-    margin: 4px 0 22px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 4px 0 20px;
   }
   .album-edit-tool {
     display: flex;
+    min-width: 0;
+    min-height: 44px;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 4px 2px;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 4px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
     text-decoration: none;
-    color: #8a7c74;
+    color: var(--foreground);
+  }
+  .album-edit-tool:hover {
+    background: var(--surface-warm);
   }
   .album-edit-tool-icon {
     display: inline-flex;
-    width: 44px;
-    height: 44px;
+    width: 18px;
+    height: 18px;
     align-items: center;
     justify-content: center;
-    border-radius: 12px;
-    background: #f3ebe6;
-    color: #6a5c54;
+    color: var(--muted);
   }
   .album-edit-tool-label {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 1.5;
     text-align: center;
-  }
-  .album-edit-tool.is-active {
-    color: var(--brand-terracotta);
-  }
-  .album-edit-tool.is-active .album-edit-tool-icon {
-    background: var(--brand-terracotta);
-    color: #fff;
   }
   .album-edit-pages {
     width: 100%;
@@ -3600,9 +3656,9 @@ button:disabled,
   }
   .album-edit-pages-head {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
     margin-bottom: 10px;
   }
   .album-edit-pages-title {
@@ -3612,8 +3668,9 @@ button:disabled,
   }
   .album-edit-pages-hint {
     margin: 0;
-    font-size: 11px;
-    color: #9a8c85;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--foreground);
   }
   .album-edit-pages-scroll {
     /* Natural 2-row list (cover + 4 spreads ≈ 9 pages); no forced clip */
@@ -3634,6 +3691,26 @@ button:disabled,
     flex-direction: column;
     align-items: center;
     gap: 3px;
+  }
+  .album-edit-page-card {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    border-radius: 8px;
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  .album-edit-page-edit-label {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--brand-terracotta-strong);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .album-edit-page-thumb {
     position: relative;
@@ -3677,7 +3754,7 @@ button:disabled,
   .album-edit-page-label {
     margin: 0;
     min-height: 1.2em;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: #6a5c54;
     line-height: 1.2;
@@ -3783,7 +3860,8 @@ button:disabled,
   }
   .page-edit-header {
     display: grid;
-    grid-template-columns: 72px 1fr 72px;
+    grid-template-columns: 1fr 1fr;
+    row-gap: 8px;
     align-items: center;
     min-height: 52px;
     padding: 10px 16px 4px;
@@ -3791,18 +3869,24 @@ button:disabled,
   .page-edit-header-side {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
     text-decoration: none;
     color: var(--foreground);
   }
   .page-edit-back {
     justify-content: flex-start;
+    font-size: 13px;
+    gap: 4px;
   }
   .page-edit-done {
-    justify-content: flex-end;
+    justify-content: center;
+    justify-self: end;
+    padding: 0 16px;
+    border-radius: 9999px;
+    background: var(--brand-terracotta-strong);
     font-size: 14px;
     font-weight: 650;
-    color: var(--brand-terracotta);
+    color: var(--surface);
   }
   .page-edit-header-title {
     margin: 0;
@@ -3811,6 +3895,20 @@ button:disabled,
     font-weight: 700;
     line-height: 1.3;
   }
+  .page-edit-header .editor-history-heading {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .page-edit-header .editor-history-button { width: 44px; height: 44px; }
+  .page-edit-primary-tools { display: flex; width: min(100%, 1300px); gap: 8px; margin-top: 12px; }
+  .page-edit-primary-tools a { display: inline-flex; flex: 1; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); font-size: 14px; font-weight: 600; text-decoration: none; }
+  .page-edit-tools-heading { width: 100%; margin: 0; font-size: 13px; font-weight: 600; }
+  .page-edit-selection { align-self: flex-start; margin: 8px 0 0; font-size: 13px; }
+  .page-edit-guidance { width: min(100%, 1300px); margin: 24px 0 0; font-size: 13px; line-height: 1.6; }
+  .page-edit-page .page-edit-element-add { min-height: 44px; }
+  .page-edit-page .page-edit-change-photos, .page-edit-page .page-edit-see-all, .page-edit-page .page-edit-reset, .page-edit-page .page-edit-save-retry, .page-edit-page .page-edit-print-link { min-height: 44px; }
   .editor-history-heading {
     display: flex;
     flex-direction: column;
@@ -4869,7 +4967,8 @@ button:disabled,
   }
   .cover-edit-header {
     display: grid;
-    grid-template-columns: 72px 1fr 72px;
+    grid-template-columns: 1fr 1fr;
+    row-gap: 8px;
     align-items: center;
     min-height: 48px;
     padding: 8px 16px 2px;
@@ -4877,19 +4976,35 @@ button:disabled,
   .cover-edit-header-side {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
     text-decoration: none;
     color: var(--foreground);
   }
   .cover-edit-back {
     justify-content: flex-start;
+    gap: 4px;
+    font-size: 13px;
   }
   .cover-edit-done {
-    justify-content: flex-end;
+    justify-content: center;
+    justify-self: end;
+    padding: 0 16px;
+    border-radius: 9999px;
+    background: var(--brand-terracotta-strong);
     font-size: 14px;
     font-weight: 650;
-    color: var(--brand-terracotta);
+    color: var(--surface);
   }
+  .cover-edit-header .editor-history-heading {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .cover-edit-header .editor-history-button { width: 44px; height: 44px; }
+  .cover-edit-section-label { margin: 8px 0 0; font-size: 13px; font-weight: 600; }
+  .cover-edit-guidance { max-width: 360px; margin: 24px 0 0; font-size: 13px; line-height: 1.6; }
+  .cover-edit-body .page-edit-save-retry { min-height: 44px; padding-inline: 12px; }
   .cover-edit-header-title {
     margin: 0;
     text-align: center;
@@ -4948,13 +5063,13 @@ button:disabled,
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-height: 28px;
+    min-height: 44px;
     padding: 0 10px;
     border: none;
     border-radius: 9999px;
     background: #fff;
     color: var(--foreground);
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 600;
     box-shadow: 0 3px 10px rgb(70 50 40 / 0.14);
     cursor: pointer;
@@ -4978,14 +5093,14 @@ button:disabled,
   }
   .cover-edit-tab {
     position: relative;
-    min-height: 36px;
-    padding: 8px 10px;
+    min-height: 44px;
+    padding: 8px 4px;
     border: none;
     border-radius: 10px;
     /* To Be: unselected tabs also have a soft warm fill */
     background: #efe6df;
     box-shadow: none;
-    color: #7a6e66;
+    color: var(--foreground);
     font-size: 13.5px;
     font-weight: 600;
     cursor: pointer;
@@ -5075,15 +5190,15 @@ button:disabled,
   }
   .cover-edit-swatches {
     display: flex;
-    gap: 14px;
+    gap: 12px;
     align-items: center;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
   .cover-edit-swatch {
-    width: 38px;
-    height: 38px;
-    flex: 0 0 38px;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
     border-radius: 9999px;
     border: 1.5px solid #eadfd8;
     cursor: pointer;
@@ -5118,7 +5233,7 @@ button:disabled,
   .cover-edit-field-hint {
     margin: 10px 0 0;
     font-size: 12px;
-    color: #8a7c74;
+    color: var(--foreground);
   }
   .cover-edit-picker {
     position: fixed;
@@ -5159,8 +5274,8 @@ button:disabled,
   }
   .cover-edit-picker-close {
     display: inline-flex;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     align-items: center;
     justify-content: center;
     border: none;
@@ -5171,7 +5286,7 @@ button:disabled,
   .cover-edit-picker-hint {
     margin: 6px 0 14px;
     font-size: 12px;
-    color: #8a7c74;
+    color: var(--foreground);
   }
   .cover-edit-picker-grid {
     display: grid;
@@ -5196,6 +5311,18 @@ button:disabled,
   .cover-edit-picker-item.is-used {
     box-shadow: inset 0 0 0 2px var(--brand-terracotta);
   }
+  .cover-edit-picker-selected {
+    position: absolute;
+    z-index: 1;
+    bottom: 6px;
+    left: 6px;
+    padding: 4px 8px;
+    border-radius: 9999px;
+    background: var(--surface);
+    color: var(--foreground);
+    font-size: 12px;
+  }
+
 }
 
 @media (prefers-reduced-motion: reduce) {

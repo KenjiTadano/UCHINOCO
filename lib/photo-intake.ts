@@ -2,6 +2,8 @@ import { ALBUM_CANDIDATES_CONFIG } from "./album-candidates/config.ts";
 
 export const PHOTO_INTAKE_CONFIG = {
   maxWorkItemsPerVisit: 4,
+  // Explicit album preparation only: at most 36 source photos × 3 analysis stages.
+  maxPreparationWorkItems: 108,
   workWindowMs: 5 * 60_000,
   runnerDelayMs: 1_000,
   runnerRecheckDelayMs: 30_000,
@@ -49,6 +51,7 @@ export function albumCandidateTransition(before: number, after: number) {
   };
 }
 
-export function shouldContinueIntake(processed: number, ready: boolean, stopped = false) {
-  return !stopped && ready && processed < PHOTO_INTAKE_CONFIG.maxWorkItemsPerVisit;
+export function shouldContinueIntake(processed: number, ready: boolean, stopped = false, preparingAlbum = false) {
+  const limit = preparingAlbum ? PHOTO_INTAKE_CONFIG.maxPreparationWorkItems : PHOTO_INTAKE_CONFIG.maxWorkItemsPerVisit;
+  return !stopped && ready && processed < limit;
 }

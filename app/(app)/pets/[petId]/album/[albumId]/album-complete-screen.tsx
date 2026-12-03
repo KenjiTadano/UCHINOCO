@@ -1,17 +1,16 @@
+import { isPrintAvailable } from "@/lib/release-scope";
 import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
   Calendar,
   ChevronLeft,
-  Heart,
   ImageIcon,
   Printer,
   SquarePen,
 } from "lucide-react";
 import { AlbumCoverBook } from "../_components/album-cover-book";
 import { buildCoverTitleLines } from "@/lib/album-cover-title";
-import { PlusUpgradeCta } from "@/app/(app)/plus/plus-checkout-button";
 import { NewPhotoSuggestionNotice } from "./new-photo-suggestion";
 
 export type AlbumCompleteScreenProps = {
@@ -63,14 +62,12 @@ export function AlbumCompleteScreen({
         <Link
           href={backHref}
           className="ai-complete-header-side ai-complete-back ds-focus"
-          aria-label="戻る"
+          aria-label="アルバム一覧へ戻る"
         >
-          <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
+          <ChevronLeft size={16} strokeWidth={1.8} aria-hidden="true" />
+          アルバム一覧へ
         </Link>
-        <h1 className="ai-complete-header-title">AIが作ったアルバム</h1>
-        <Link href={editHref} className="ai-complete-header-side ai-complete-edit ds-focus">
-          編集する
-        </Link>
+        <h1 className="ai-complete-header-title">アルバムの確認</h1>
       </header>
 
       <div className="ai-complete-body">
@@ -86,9 +83,9 @@ export function AlbumCompleteScreen({
               unoptimized
             />
             <h2 className="ai-complete-title">
-              アルバムが
+              仕上がりを
               <br />
-              できました！
+              確認しましょう
             </h2>
             <Image
               src="/album/heading_lines_right.png"
@@ -100,9 +97,9 @@ export function AlbumCompleteScreen({
             />
           </div>
           <p className="ai-complete-desc">
-            {petName}との思い出を
+            写真やページの並びを確認して、
             <br />
-            1冊にまとめました。
+            必要なら編集できます。
           </p>
         </div>
 
@@ -131,46 +128,46 @@ export function AlbumCompleteScreen({
             <span className="ai-complete-stat-value">{memoryCount}つ</span>
             <span className="ai-complete-stat-label">の思い出</span>
           </li>
-          <li>
-            <Heart size={18} strokeWidth={1.8} aria-hidden="true" />
-            <span className="ai-complete-stat-value">{petName}</span>
-            <span className="ai-complete-stat-label">の表紙写真</span>
-          </li>
         </ul>
 
         <div className="ai-complete-actions">
-          <Link href={`/pets/${petId}/album/${albumId}?view=preview`} className="ai-complete-primary ds-focus">アルバムを見る<ArrowRight size={18} aria-hidden="true" /></Link>
-          <form action={acceptAction}>
-            <button type="submit" className="ai-complete-primary ds-focus w-full">
-              このままでOK
-              <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
-            </button>
-          </form>
+          <Link href={`/pets/${petId}/album/${albumId}?view=preview`} className="ai-complete-primary ds-focus">仕上がりを確認<ArrowRight size={18} aria-hidden="true" /></Link>
           <Link href={editHref} className="ai-complete-secondary ds-focus">
             <SquarePen size={16} strokeWidth={1.9} aria-hidden="true" />
-            少し編集する
+            編集一覧へ
           </Link>
-          {printHref ? (
-            <Link href={printHref} className="ai-complete-secondary ds-focus">
-              <Printer size={16} strokeWidth={1.9} aria-hidden="true" />
-              印刷を見る
-            </Link>
-          ) : null}
-          {canRegenerate ? (
-            <form action={regenerateAction}>
-              <button type="submit" className="ai-complete-recreate ds-focus w-full">
-                ペットや期間を変えて作る
-              </button>
-            </form>
-          ) : showRegenerateUpsell ? (
-            <div className="grid gap-2 border-t pt-4">
-              <p className="text-center text-sm text-muted">アルバムの再生成はPLUSで利用できます。</p>
-              <PlusUpgradeCta next={backHref} />
-              <Link className="ds-focus min-h-11 px-3 py-2 text-center text-sm text-muted underline underline-offset-4" href={backHref}>
-                今はFREEのまま使う
+          {isPrintAvailable() && printHref ? (
+            <div className="ai-complete-print-note">
+              <p>印刷品質は別の画面で確認します。</p>
+              <Link href={printHref} className="ai-complete-print-link ds-focus">
+                <Printer size={16} strokeWidth={1.9} aria-hidden="true" />
+                印刷品質を確認
               </Link>
             </div>
           ) : null}
+          <details className="ai-complete-other-actions">
+            <summary className="ds-focus">そのほかの操作</summary>
+            <form action={acceptAction}>
+              <button type="submit" className="ai-complete-recreate ds-focus w-full">
+                この内容で仕上がりを確認
+                <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </form>
+            {canRegenerate ? (
+              <form action={regenerateAction}>
+                <button type="submit" className="ai-complete-recreate ds-focus w-full">
+                  ペットや期間を変えて作る
+                </button>
+              </form>
+            ) : showRegenerateUpsell ? (
+              <div className="grid gap-2 border-t pt-4">
+                <p className="ai-complete-plan-note">このアルバムの作り直しは、現在のプランでは利用できません。</p>
+                <Link className="ds-focus min-h-11 px-3 py-2 text-center text-sm text-muted underline underline-offset-4" href={backHref}>
+                  アルバム一覧へ戻る
+                </Link>
+              </div>
+            ) : null}
+          </details>
         </div>
       </div>
     </main>

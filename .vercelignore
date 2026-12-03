@@ -1,0 +1,10 @@
+/node_modules
+/.git
+/.next
+/docs
+/tests
+/supabase
+/scripts
+/UCHINOCO_UI_Screens
+/outputs
+/.env*

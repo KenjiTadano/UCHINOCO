@@ -131,3 +131,14 @@ test("candidate-ready NOW context invites review instead of forced creation", ()
   assert.equal(hero?.cta.label, "アルバムを見る");
   assert.doesNotMatch(hero?.title ?? "", /完成/);
 });
+
+
+test("explicit album preparation continues past background cap but remains bounded and respects stop/readiness", () => {
+  const n = PHOTO_INTAKE_CONFIG.maxWorkItemsPerVisit;
+  assert.equal(shouldContinueIntake(n, true), false);
+  assert.equal(shouldContinueIntake(n, true, false, true), true);
+  assert.equal(shouldContinueIntake(PHOTO_INTAKE_CONFIG.maxPreparationWorkItems, true, false, true), false);
+  assert.equal(shouldContinueIntake(n, true, true, true), false);
+  assert.equal(shouldContinueIntake(n, false, false, true), false);
+  assert.equal(shouldContinueIntake(n, true, false, false), false);
+});

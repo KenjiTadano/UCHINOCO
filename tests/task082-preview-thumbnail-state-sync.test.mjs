@@ -108,7 +108,7 @@ test('Preview selection and thumbnails are built from the same draft sequence', 
   const draft = fixture();
   draft.spreads.push({ ...fixture('E_2_LEFT_HERO').spreads[0], id: 'spread-2', storySpreadId: 'editorial-2' });
   const html = renderToStaticMarkup(React.createElement(AlbumPreviewScreen, { spreads: [], draft, backHref: '/', editHref: '/', orderHref: '/', printHref: '/' }));
-  assert.ok(html.includes('aria-selected="true"'));
+  assert.ok(html.includes('aria-pressed="true"'));
   assert.equal((html.match(/class="draft-spread-thumbnail"/g) ?? []).length, 2);
   assert.ok(html.includes('data-layout="E_2_EQUAL"'));
 });
@@ -196,13 +196,13 @@ test('thumbnail click switches the main spread and selected highlight together',
   const renderPreview = () => { harness.cursor = 0; return Preview(props); };
   const children = (element) => Array.isArray(element) ? element.flatMap(children) : React.isValidElement(element) ? [element, ...children(element.props.children)] : [];
   const first = renderPreview();
-  const tabs = children(first).filter((element) => element.props.role === 'tab');
-  assert.equal(tabs[0].props['aria-selected'], true);
+  const tabs = children(first).filter((element) => element.type === 'button' && element.props.className?.includes('album-preview-thumb'));
+  assert.equal(tabs[0].props['aria-pressed'], true);
   tabs[1].props.onClick();
   const second = renderPreview();
-  const nextTabs = children(second).filter((element) => element.props.role === 'tab');
-  assert.equal(nextTabs[0].props['aria-selected'], false);
-  assert.equal(nextTabs[1].props['aria-selected'], true);
+  const nextTabs = children(second).filter((element) => element.type === 'button' && element.props.className?.includes('album-preview-thumb'));
+  assert.equal(nextTabs[0].props['aria-pressed'], false);
+  assert.equal(nextTabs[1].props['aria-pressed'], true);
   const html = renderToStaticMarkup(second);
   assert.equal(html.match(/data-layout="([^"]+)"/)[1], 'E_2_LEFT_HERO');
 });

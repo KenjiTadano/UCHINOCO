@@ -1,3 +1,4 @@
+import { isPrintAvailable } from "@/lib/release-scope";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createListImageUrls, listImagePath } from "@/lib/photo-list-images";
@@ -9,6 +10,7 @@ type Props = {
 };
 
 export default async function AlbumProductPage({ params, searchParams }: Props) {
+  if (!isPrintAvailable()) notFound();
   const { petId, albumId } = await params;
   const { snapshot } = await searchParams;
   const supabase = await createClient();
