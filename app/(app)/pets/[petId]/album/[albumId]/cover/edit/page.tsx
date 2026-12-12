@@ -5,6 +5,7 @@ import { EDITOR_MISSING_DRAFT_MESSAGE, editorIsReadonly } from "@/lib/album-pers
 import { createListImageUrls } from "@/lib/photo-list-images";
 import { signedPreviewUrls } from "@/lib/album-persistence/read-draft";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { CoverEditScreen } from "./cover-edit-screen";
 
 type Props = {
@@ -14,11 +15,8 @@ type Props = {
 export default async function CoverEditPage({ params }: Props) {
   const { petId, albumId } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   const { data: album, error: albumError } = await supabase.from("albums").select("id, owner_user_id, pet_id, title, status, period_from, period_to, cover_photo_id").eq("id", albumId).eq("owner_user_id", user.id).eq("pet_id", petId).maybeSingle();
 

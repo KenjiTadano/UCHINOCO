@@ -15,9 +15,10 @@ import { loadOwnerPetsForSwitcher } from "@/lib/owner-pets";
 import { createListImageUrls, listImagePath } from "@/lib/photo-list-images";
 import type { SearchFacets } from "@/lib/search-state";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { traceAlbumLoad } from "@/lib/album-load-trace";
 import { AlbumListFilters } from "./_components/album-list-filters";
-import { preparePassiveCandidate } from "@/lib/passive-album-candidate-server";
+import { loadPassiveCandidateSummary } from "@/lib/passive-album-candidate-server";
 import { currentTokyoMonth, deriveMonthlyAlbumLifecycle, monthlyStateLabel, previousTokyoMonth } from "@/lib/album-monthly-lifecycle";
 import { ANNUAL_ALBUM_VERSION, annualCandidateYear } from "@/lib/annual-album";
 import { preparePassiveAnnualCandidate } from "@/lib/passive-annual-candidate-server";
@@ -97,11 +98,8 @@ function monthKeyFromIso(iso: string | null | undefined, fallback: string): stri
 export default async function PetAlbumPage({ params }: Props) {
   const { petId } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   const { data: pet, error: petError } = await supabase
     .from("pets")
@@ -213,20 +211,22 @@ export default async function PetAlbumPage({ params }: Props) {
     return metadata?.annual_candidate_version === ANNUAL_ALBUM_VERSION;
   }).map((draft) => draft.album_id));
   const candidateAlbum = albumList.find((album) => activeDraftAlbumIds.has(album.id) && monthKeyFromIso(album.period_from, album.created_at) === currentMonth.key);
-  const passiveCandidate = isOwner && !candidateAlbum
-    ? await preparePassiveCandidate({ supabase, userId: user.id, petId: pet.id, petName: pet.name, monthKey: currentMonth.key })
-    : null;
   const previousMonthHasAlbum = albumList.some((album) => monthKeyFromIso(album.period_from, album.created_at) === previousMonth.key);
-  const previousPassiveCandidate = isOwner && !previousMonthHasAlbum
-    ? await preparePassiveCandidate({ supabase, userId: user.id, petId: pet.id, petName: pet.name, monthKey: previousMonth.key })
-    : null;
   const visibleAnnualYear = annualCandidateYear();
   const existingAnnualForVisibleYear = visibleAnnualYear
     ? albumList.some((album) => annualAlbumIds.has(album.id) && monthKeyFromIso(album.period_from, album.created_at).startsWith(String(visibleAnnualYear)))
     : false;
-  const annualCandidate = isOwner && visibleAnnualYear && !existingAnnualForVisibleYear
-    ? await preparePassiveAnnualCandidate({ supabase, userId: user.id, petId: pet.id, petName: pet.name, year: visibleAnnualYear })
-    : null;
+  const [passiveCandidate, previousPassiveCandidate, annualCandidate] = await Promise.all([
+    isOwner && !candidateAlbum
+      ? loadPassiveCandidateSummary({ supabase, userId: user.id, petId: pet.id, petName: pet.name, monthKey: currentMonth.key })
+      : Promise.resolve(null),
+    isOwner && !previousMonthHasAlbum
+      ? loadPassiveCandidateSummary({ supabase, userId: user.id, petId: pet.id, petName: pet.name, monthKey: previousMonth.key })
+      : Promise.resolve(null),
+    isOwner && visibleAnnualYear && !existingAnnualForVisibleYear
+      ? preparePassiveAnnualCandidate({ supabase, userId: user.id, petId: pet.id, petName: pet.name, year: visibleAnnualYear })
+      : Promise.resolve(null),
+  ]);
   const [acceptedResult, finalizedResult, orderResult] = albumIds.length
     ? await Promise.all([
         supabase.from("album_analytics_events").select("album_id").in("album_id", albumIds).eq("event_type", "album_accepted"),

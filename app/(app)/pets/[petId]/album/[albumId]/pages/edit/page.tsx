@@ -3,6 +3,7 @@ import { loadEditorCandidates } from "@/app/(app)/album-draft-service";
 import { EDITOR_MISSING_DRAFT_MESSAGE, editorIsReadonly } from "@/lib/album-persistence/editor";
 import { readDraft } from "@/lib/album-persistence/read-draft";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { PageEditScreen } from "./page-edit-screen";
 import { recordAlbumAnalyticsEvent } from "@/lib/album-analytics-server";
 import { findNewPhotoSuggestion } from "@/lib/album-new-photo-suggestions";
@@ -17,11 +18,8 @@ export default async function PageEditPage({ params, searchParams }: Props) {
   const { petId, albumId } = await params;
   const { spread: spreadParam } = await searchParams;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   const { data: album, error: albumError } = await supabase
     .from("albums")

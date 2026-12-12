@@ -26,6 +26,7 @@ import {
   UUID_PATTERN,
 } from "@/lib/search-state";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { SearchControls } from "./search-controls";
 
 type SampleCard = {
@@ -74,11 +75,8 @@ export async function SearchScreen({
   const interpretation = interpretMemoryQuery(parsed.state);
   const { cursor, error: validationError } = parsed;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   const entitlements = await loadUserEntitlements(supabase, user.id);
   const advancedRequested = isAdvancedSearchSelection(interpretation.state);

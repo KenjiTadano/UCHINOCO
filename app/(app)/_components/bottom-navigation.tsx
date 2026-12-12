@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { BookOpen, House, Images, Plus, Search } from "lucide-react";
@@ -25,6 +25,16 @@ function NavigationIcon({ icon }: { icon: NavigationItem["icon"] }) {
   return <BookOpen {...ICON_PROPS} />;
 }
 
+function NavigationPending() {
+  const { pending } = useLinkStatus();
+  return (
+    <span
+      aria-hidden="true"
+      className={`absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-brand-terracotta transition-opacity ${pending ? "opacity-100" : "opacity-0"}`}
+    />
+  );
+}
+
 function NavigationLink({
   item,
   pathname,
@@ -38,7 +48,7 @@ function NavigationLink({
       <Link
         href={item.href}
         aria-current={isActive ? "page" : undefined}
-        className={`ds-focus flex min-h-[49px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[9px] leading-tight transition-colors ${
+        className={`ds-focus relative flex min-h-[49px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[9px] leading-tight transition-[color,opacity] active:opacity-60 ${
           isActive
             ? "font-semibold text-brand-terracotta"
             : "text-muted hover:text-foreground"
@@ -46,6 +56,7 @@ function NavigationLink({
       >
         <NavigationIcon icon={item.icon} />
         <span>{item.label}</span>
+        <NavigationPending />
       </Link>
     </li>
   );
@@ -55,6 +66,7 @@ export function BottomNavigation() {
   const pathname = usePathname();
   const router = useRouter();
   const [isAddingPhoto, startPhotoNavigation] = useTransition();
+  const contextPetId = pathname.match(/^\/pets\/([^/]+)/)?.[1] ?? null;
   const items: NavigationItem[] = [
     {
       label: "ホーム",
@@ -67,7 +79,7 @@ export function BottomNavigation() {
     },
     {
       label: "思い出",
-      href: "/memories",
+      href: contextPetId ? `/pets/${contextPetId}` : "/memories",
       active: (current) =>
         current === "/memories" ||
         /^\/pets\/[^/]+$/.test(current) ||
@@ -77,14 +89,14 @@ export function BottomNavigation() {
     },
     {
       label: "探す",
-      href: "/search",
+      href: contextPetId ? `/pets/${contextPetId}/search` : "/search",
       active: (current) =>
         current === "/search" || /^\/pets\/[^/]+\/search$/.test(current),
       icon: "search",
     },
     {
       label: "アルバム",
-      href: "/album",
+      href: contextPetId ? `/pets/${contextPetId}/album` : "/album",
       active: (current) =>
         current === "/album" ||
         /^\/pets\/[^/]+\/album(?:\/|$)/.test(current),
@@ -98,7 +110,10 @@ export function BottomNavigation() {
     if (isAddingPhoto || isPhotoFlow) return;
     const returnTo = pathname.startsWith("/") ? pathname : "/home";
     startPhotoNavigation(() => {
-      router.push(`/photos/new?returnTo=${encodeURIComponent(returnTo)}`);
+      const destination = contextPetId
+        ? `/pets/${contextPetId}/photos/new`
+        : "/photos/new";
+      router.push(`${destination}?returnTo=${encodeURIComponent(returnTo)}`);
     });
   };
 

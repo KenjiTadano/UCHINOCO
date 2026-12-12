@@ -6,6 +6,7 @@ import { groupPhotosByTokyoDate, photoTimestamp, tokyoMonthKey } from "@/lib/pho
 import { getMemoryPhotoPage, nextPhotoCursor, paginationHref, parsePhotoCursor } from "@/lib/photo-pagination";
 import { createListImageUrls, listImagePath } from "@/lib/photo-list-images";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { EmptyState } from "@/app/_components/ui";
 import { PetSwitcher } from "@/app/(app)/_components/pet-switcher";
 import { loadOwnerPetsForSwitcher } from "@/lib/owner-pets";
@@ -37,12 +38,8 @@ function weekdayLabel(dateKey: string) {
 export default async function PetDetailPage({ params, searchParams }: PetDetailPageProps) {
   const [{ petId }, { message, before, beforeId }] = await Promise.all([params, searchParams]);
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) {
     redirect("/login");
   }
 

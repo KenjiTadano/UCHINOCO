@@ -1,14 +1,12 @@
 import { redirect } from "next/navigation";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { createClient } from "@/lib/supabase/server";
 
 /** Bottom-nav entry: land on a pet's album TOP (PetSwitcher handles the rest). */
 export default async function SelectPetForAlbumPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   const { data: pets, error } = await supabase
     .from("pets")

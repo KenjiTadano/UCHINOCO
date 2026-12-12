@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { ArrowRight, BookOpen, ChevronDown, ImagePlus, PawPrint } from "lucide-react";
 import { logout } from "../../(auth)/actions";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { createListImageUrls, listImagePath } from "@/lib/photo-list-images";
 import { EmptyState } from "@/app/_components/ui";
 import { ALBUM_CANDIDATES_CONFIG } from "@/lib/album-candidates/config";
@@ -15,7 +16,7 @@ import {
   type UchinocoNowPhoto,
 } from "@/lib/uchinoco-now";
 import { loadPhotosInRange, selectStoredTodayBestShot } from "@/lib/uchinoco-now-data";
-import { preparePassiveCandidate } from "@/lib/passive-album-candidate-server";
+import { loadPassiveCandidateSummary } from "@/lib/passive-album-candidate-server";
 import { currentTokyoMonth, periodMatchesMonth, previousTokyoMonth } from "@/lib/album-monthly-lifecycle";
 import { annualCandidateYear } from "@/lib/annual-album";
 import { preparePassiveAnnualCandidate } from "@/lib/passive-annual-candidate-server";
@@ -83,11 +84,8 @@ function genderLabel(gender: string | null) {
 export default async function HomePage({ searchParams }: HomePageProps) {
   const params = await searchParams;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   const petsResult = await supabase
     .from("pets")
@@ -109,21 +107,20 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const albumHref = selectedPet ? `/pets/${selectedPet.id}/album` : "/album";
 
   const emptyPhotoResult = { data: [] as UchinocoNowPhoto[], error: null };
-  const recentResult = pets.length
+  const recentPromise = pets.length
     ? selectedPet
-      ? await (supabase as unknown as SupabaseClient).rpc("get_pet_photos_page", {
+      ? (supabase as unknown as SupabaseClient).rpc("get_pet_photos_page", {
           p_pet_id: selectedPet.id,
           p_limit: RECENT_LIMIT,
           p_cursor_at: null,
           p_cursor_id: null,
           p_favorite_only: false,
         })
-      : await (supabase as unknown as SupabaseClient).rpc("get_dashboard_photos", {
+      : (supabase as unknown as SupabaseClient).rpc("get_dashboard_photos", {
           p_favorite_only: false,
           p_limit: RECENT_LIMIT,
         })
-    : emptyPhotoResult;
-  const recentPhotos = (recentResult.data ?? []) as UchinocoNowPhoto[];
+    : Promise.resolve(emptyPhotoResult);
 
   const now = new Date();
   const currentMonth = currentTokyoMonth(now);
@@ -131,12 +128,10 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const nowParts = tokyoDateParts(now);
   const todayRange = tokyoRange(nowParts.year, nowParts.month, nowParts.day);
   const monthRange = tokyoRange(nowParts.year, nowParts.month, 1, true);
-  const todayResult = await loadPhotosInRange(supabase, selectedPetIds, todayRange, 12);
-  const bestShotResult = await selectStoredTodayBestShot(supabase, todayResult.photos);
-  const anniversaryMemory = await loadAnniversaryMemory({ supabase, pets, selectedPetIds, now });
-
-  const [takenCount, createdCount] = selectedPetIds.length
-    ? await Promise.all([
+  const todayPromise = loadPhotosInRange(supabase, selectedPetIds, todayRange, 12);
+  const anniversaryPromise = loadAnniversaryMemory({ supabase, pets, selectedPetIds, now });
+  const monthCountsPromise = selectedPetIds.length
+    ? Promise.all([
         supabase
           .from("photos")
           .select("id", { count: "exact", head: true })
@@ -151,18 +146,37 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           .gte("created_at", monthRange.start)
           .lt("created_at", monthRange.end),
       ])
-    : [{ count: 0, error: null }, { count: 0, error: null }];
-  const monthPhotoCount = (takenCount.count ?? 0) + (createdCount.count ?? 0);
-
-  const albumsResult = selectedPetIds.length
-    ? await supabase
+    : Promise.resolve([{ count: 0, error: null }, { count: 0, error: null }]);
+  const albumsPromise = selectedPetIds.length
+    ? supabase
         .from("albums")
         .select("id, pet_id, title, status, updated_at, period_from, period_to")
         .in("pet_id", selectedPetIds)
         .in("status", ["draft", "ready"])
         .order("updated_at", { ascending: false })
         .limit(12)
-    : { data: [] as AlbumRow[], error: null };
+    : Promise.resolve({ data: [] as AlbumRow[], error: null });
+  const familyActivityPromise = selectedPetIds.length
+    ? (supabase as unknown as SupabaseClient).rpc("get_family_new_photo_activity", {
+        p_pet_ids: selectedPetIds,
+      })
+    : Promise.resolve({ data: [], error: null });
+
+  // These branches are independent once the selected pet scope is known.
+  // Starting them together removes the navigation-time database waterfall.
+  const [recentResult, todayResult, anniversaryMemory, [takenCount, createdCount], albumsResult, familyActivityResult] =
+    await Promise.all([
+      recentPromise,
+      todayPromise,
+      anniversaryPromise,
+      monthCountsPromise,
+      albumsPromise,
+      familyActivityPromise,
+    ]);
+  const recentPhotos = (recentResult.data ?? []) as UchinocoNowPhoto[];
+  const bestShotPromise = selectStoredTodayBestShot(supabase, todayResult.photos);
+  const monthPhotoCount = (takenCount.count ?? 0) + (createdCount.count ?? 0);
+
   const albums = (albumsResult.data ?? []) as AlbumRow[];
   const albumIds = albums.map((album) => album.id);
   const activeDraftsResult = albumIds.length
@@ -180,16 +194,21 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     (album) => periodMatchesMonth(album.period_from, album.period_to, currentMonth) && (album.status === "ready" || actionableAlbumIds.has(album.id)),
   );
   const readyAlbumHasDraft = readyAlbum ? actionableAlbumIds.has(readyAlbum.id) : false;
-  const passiveCandidate = !readyAlbum && selectedPet && selectedPetIsOwner
-    ? await preparePassiveCandidate({ supabase, userId: user.id, petId: selectedPet.id, petName: selectedPet.name, monthKey: currentMonth.key })
-    : null;
-  const previousPassiveCandidate = selectedPet && selectedPetIsOwner
-    ? await preparePassiveCandidate({ supabase, userId: user.id, petId: selectedPet.id, petName: selectedPet.name, monthKey: previousMonth.key })
-    : null;
+  // Home only needs candidate identity and progress. Full Story/Layout/Crop
+  // preparation is deferred to the candidate page the user explicitly opens.
+  const currentCandidatePromise = !readyAlbum && selectedPet && selectedPetIsOwner
+    ? loadPassiveCandidateSummary({ supabase, userId: user.id, petId: selectedPet.id, petName: selectedPet.name, monthKey: currentMonth.key })
+    : Promise.resolve(null);
+  const previousCandidatePromise = selectedPet && selectedPetIsOwner
+    ? loadPassiveCandidateSummary({ supabase, userId: user.id, petId: selectedPet.id, petName: selectedPet.name, monthKey: previousMonth.key })
+    : Promise.resolve(null);
+  const candidateSummariesPromise = Promise.all([currentCandidatePromise, previousCandidatePromise]);
   const annualYear = annualCandidateYear(now);
-  const annualCandidate = selectedPet && selectedPetIsOwner && annualYear
-    ? await preparePassiveAnnualCandidate({ supabase, userId: user.id, petId: selectedPet.id, petName: selectedPet.name, year: annualYear })
-    : null;
+  const annualCandidatePromise = selectedPet && selectedPetIsOwner && annualYear
+    ? preparePassiveAnnualCandidate({ supabase, userId: user.id, petId: selectedPet.id, petName: selectedPet.name, year: annualYear })
+    : Promise.resolve(null);
+  const [[passiveCandidate, previousPassiveCandidate], annualCandidate, bestShotResult] =
+    await Promise.all([candidateSummariesPromise, annualCandidatePromise, bestShotPromise]);
 
   const anniversaryEvent = anniversaryMemory.events[0];
   const anniversaryPetCount = new Set(anniversaryMemory.events.map((event) => event.petId)).size;
@@ -214,11 +233,6 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const onThisDay = exactPast?.photos[0]
     ? { photo: exactPast.photos[0], yearsAgo: exactPast.yearsAgo }
     : null;
-  const familyActivityResult = selectedPetIds.length
-    ? await (supabase as unknown as SupabaseClient).rpc("get_family_new_photo_activity", {
-        p_pet_ids: selectedPetIds,
-      })
-    : { data: [], error: null };
   const familyActivityRows = (familyActivityResult.data ?? []) as Array<{
     pet_id: string;
     photo_count: number;

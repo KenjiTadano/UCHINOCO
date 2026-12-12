@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { createClient } from "@/lib/supabase/server";
 
 const UUID_PATTERN =
@@ -16,16 +17,12 @@ export default async function PetAuthorizationLayout({
     notFound();
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
+  const user = await getVerifiedRequestUser();
+  if (!user) {
     redirect("/login");
   }
 
+  const supabase = await createClient();
   const { data: pet, error: petError } = await supabase
     .from("pets")
     .select("id")

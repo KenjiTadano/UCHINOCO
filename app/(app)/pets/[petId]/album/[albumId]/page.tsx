@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { createListImageUrls, listImagePath } from "@/lib/photo-list-images";
 import { AlbumCoverCollage } from "../_components/album-cover-collage";
 import { AlbumTitleForm } from "./album-title-form";
@@ -34,11 +35,8 @@ export default async function AlbumDetailPage({ params, searchParams }: Props) {
   const showPreview = view === "preview" || preview === "preview";
 
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   // RLS exposes the album to its owner and accepted members of an album pet.
   const { data: album, error: albumError } = await supabase.from("albums").select("id, owner_user_id, pet_id, title, status, period_from, period_to, cover_photo_id").eq("id", albumId).eq("pet_id", petId).maybeSingle();

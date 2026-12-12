@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 
 const SPECIES_LABELS: Record<string, string> = { dog: "犬", cat: "猫" };
 
@@ -13,11 +14,8 @@ export async function PetActionSelector({
   returnTo?: string;
 }) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) redirect("/login");
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) redirect("/login");
 
   const { data: pets, error: petsError } = await supabase
     .from("pets")

@@ -1,6 +1,7 @@
 import { applyEditSourceCanary, recordEditCanaryAuthDeny } from "@/lib/album-persistence/edit-source-canary";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { readDraft, signedPreviewUrls } from "@/lib/album-persistence/read-draft";
 import { mapDraftCoverRow, toCoverEditor } from "@/lib/album-persistence/cover";
 import { EDITOR_MISSING_DRAFT_MESSAGE } from "@/lib/album-persistence/editor";
@@ -18,11 +19,8 @@ type Props = {
 export default async function AlbumEditPage({ params }: Props) {
   const { petId, albumId } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) { recordEditCanaryAuthDeny(); redirect("/login"); }
+  const user = await getVerifiedRequestUser(supabase);
+  if (!user) { recordEditCanaryAuthDeny(); redirect("/login"); }
 
   const { data: album, error: albumError } = await supabase
     .from("albums")

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { PHOTO_INTAKE_CONFIG, runnerRetryDelay, shouldContinueIntake } from "@/lib/photo-intake";
 
 type QueueState = {
@@ -28,7 +28,6 @@ async function requestQueue(method: "GET" | "POST", preferred?: "semantic" | "in
 
 export function AIAnalysisRunner() {
   const pathname = usePathname();
-  const router = useRouter();
   const [organizing, setOrganizing] = useState(false);
   const processed = useRef(0);
   const consecutiveFailures = useRef(0);
@@ -40,6 +39,11 @@ export function AIAnalysisRunner() {
     let disposed = false;
     let running = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    const constrainedConnection =
+      connection?.saveData === true || connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g";
     function schedule(delay: number) {
       clearTimeout(timer);
       if (!disposed && delay > 0) timer = setTimeout(tick, delay);
@@ -76,7 +80,10 @@ export function AIAnalysisRunner() {
           return;
         }
         consecutiveFailures.current = 0;
-        if (state.changed) router.refresh();
+        // Analysis is background maintenance. Refreshing the entire RSC tree
+        // after every completed item competed with taps and image decoding on
+        // iPhone. The next navigation reads the fresh result naturally.
+        if (state.changed) window.dispatchEvent(new Event("uchinoco:analysis-updated"));
         const waitMs = state.waitMs ?? 0;
         if (shouldContinueIntake(processed.current, Boolean(state.ready), state.stopped, preparingAlbum())) {
           schedule(waitMs || PHOTO_INTAKE_CONFIG.runnerDelayMs);
@@ -97,7 +104,8 @@ export function AIAnalysisRunner() {
       } finally { running = false; }
     }
     const wake = () => { if (document.visibilityState === "visible") schedule(1000); };
-    schedule(1000);
+    // Let navigation, hydration and above-the-fold image decoding finish first.
+    schedule(constrainedConnection ? 30_000 : 5_000);
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
     return () => {
@@ -106,7 +114,7 @@ export function AIAnalysisRunner() {
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [pathname, router, uploading]);
+  }, [pathname, uploading]);
 
   return organizing && !uploading ? (
     <p role="status" className="mx-auto max-w-3xl px-4 py-2 text-xs text-muted">
