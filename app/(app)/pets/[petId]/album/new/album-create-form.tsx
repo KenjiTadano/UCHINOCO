@@ -34,7 +34,7 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
   const [selected, setSelected] = useState<string>("3months");
   const [petSelection, setPetSelection] = useState("all");
   const [petIds, setPetIds] = useState(petOptions.map((pet) => pet.id));
-  const [pageCount, setPageCount] = useState<AlbumPageCount>(48);
+  const [pageCount, setPageCount] = useState<AlbumPageCount>(24);
   const [periodFrom, setPeriodFrom] = useState("");
   const [periodTo, setPeriodTo] = useState("");
   const [intent, setIntent] = useState<AlbumIntent | null>(null);
@@ -285,6 +285,22 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
   }
 
   const shortage = readiness?.state === "shortage";
+  // Task093 no longer refreshes the entire RSC tree after each background item.
+  // Refresh this count only; the active intent already has its own bounded poll.
+  useEffect(() => {
+    if (intent || pending || recovery) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAnalysis = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setRefreshKey((current) => current + 1), 1200);
+    };
+    window.addEventListener("uchinoco:analysis-updated", onAnalysis);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("uchinoco:analysis-updated", onAnalysis);
+    };
+  }, [intent, pending, recovery]);
+
   const locked = Boolean(intent);
   const blocked = !readiness || shortage || readiness.state === "action_required";
   const activeRecovery = recovery ?? (state.status === "action_required" || state.status === "failed" ? (state.error ?? "作成条件を確認できます。") : null);
@@ -381,7 +397,7 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
                 const capacity = readiness?.capacities.find((item) => item.pageCount === count);
                 const available = capacity?.available ?? false;
                 const description = ALBUM_CAPACITIES[count].description;
-                const availability = available ? "今の写真で作れます" : capacity ? `あと${capacity.shortage}枚追加すると作れます` : "写真を確認しています";
+                const availability = available ? "今の写真で作れます" : capacity ? (readiness && readiness.total >= capacity.requiredEligible && readiness.pending > 0 ? `解析準備中（あと${capacity.shortage}枚必要）` : `あと${capacity.shortage}枚の利用可能な写真が必要`) : "写真を確認しています";
                 return (
                   <label key={count} className={`ai-gen-capacity-card${pageCount === count ? " is-selected" : ""}${available ? "" : " is-unavailable"}`}>
                     <input
@@ -408,7 +424,8 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
             </div>
             {readiness ? (
               <p className="app-help" aria-live="polite">
-                アルバムに使える写真：{readiness.eligibleReady}枚
+                対象期間の写真：{readiness.total}枚 ／ アルバムに使える写真：{readiness.eligibleReady}枚
+                {readiness.pending > 0 ? ` ／ 解析準備中：${readiness.pending}枚` : ""}
               </p>
             ) : null}
             <p className="app-help">似た写真や画質の低い写真は自動で整理されます。</p>
