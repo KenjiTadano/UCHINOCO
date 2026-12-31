@@ -102,7 +102,7 @@ test("new uploads and backfill create storage PREVIEW assets while AI/Print keep
     readFile("./app/(app)/dev/photo-intelligence/actions.ts", "utf8"),
     readFile("./app/(app)/pets/[petId]/album/[albumId]/print/actions.ts", "utf8"),
   ]);
-  assert.match(uploadForm, /createPhotoPreview\(file\)/);
+  assert.match(uploadForm, /createPhotoDerivatives\(file\)/);
   assert.match(uploadForm, /upload\.previewPath/);
   assert.match(uploadAction, /photoPreviewPath\(path\)/);
   assert.match(uploadAction, /confirmedPreviewPath/);
