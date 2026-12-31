@@ -146,6 +146,27 @@ export async function resetPassword(formData: FormData) {
   );
 }
 
+type LoginFailure = { code?: string; status?: number; name?: string };
+
+function classifyLoginFailure(error: LoginFailure) {
+  if (error.code === "invalid_credentials") {
+    return { kind: "invalid_credentials", message: "メールアドレスまたはパスワードが正しくありません。最新のパスワードをご確認ください。" };
+  }
+  if (error.code === "email_not_confirmed") {
+    return { kind: "email_not_confirmed", message: "メール認証が完了していません。確認メールをご確認ください。" };
+  }
+  if (error.status === 429 || error.code === "over_request_rate_limit") {
+    return { kind: "rate_limited", message: "ログイン試行が多すぎます。時間をおいて再度お試しください。" };
+  }
+  if (error.name === "AuthRetryableFetchError" || error.status === 0 || (typeof error.status === "number" && error.status >= 500)) {
+    return { kind: "service_unavailable", message: "現在ログインサービスに接続できません。時間をおいて再度お試しください。" };
+  }
+  if (error.status === 401 || error.status === 403) {
+    return { kind: "access_denied", message: "ログインサービスの接続設定を確認しています。時間をおいて再度お試しください。" };
+  }
+  return { kind: "other", message: "ログイン処理に失敗しました。時間をおいて再度お試しください。" };
+}
+
 export async function login(formData: FormData) {
   const next = safeAppReturnPath(field(formData, "next")) ?? "/home";
   const email = field(formData, "email");
@@ -160,12 +181,13 @@ export async function login(formData: FormData) {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
-    redirectWithMessage(
-      "/login",
-      "error",
-      "メールアドレスまたはパスワードが正しくありません。",
-      next,
-    );
+    const failure = classifyLoginFailure(error);
+    // Never log credentials, emails, session material, raw error text or objects.
+    console.warn("[auth.login.failure]", {
+      kind: failure.kind,
+      status: typeof error.status === "number" ? error.status : null,
+    });
+    redirectWithMessage("/login", "error", failure.message, next);
   }
 
   revalidatePath("/", "layout");
