@@ -61,7 +61,9 @@ export function AIAnalysisRunner() {
           if (disposed || document.visibilityState !== "visible" || !state.ready || state.stopped) return state;
           if (!shouldContinueIntake(processed.current, true, false, preparingAlbum())) return { ...state, stopped: true };
           setOrganizing(true);
-          const preferred = lastStage.current === "semantic" ? "intelligence" : "semantic";
+          // Complete partially prepared album inputs before starting more first-stage work.
+          // The server still selects the owner-scoped item and falls back to semantic.
+          const preferred = preparingAlbum() ? "intelligence" : (lastStage.current === "semantic" ? "intelligence" : "semantic");
           const next = await requestQueue("POST", preferred);
           processed.current += 1;
           lastStage.current = next.stage ?? preferred;
