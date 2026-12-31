@@ -32,9 +32,7 @@ async function decodePhoto(file: Blob): Promise<DecodedPhoto> {
   }
 }
 
-export async function createPhotoThumbnail(file: Blob) {
-  const bitmap = await decodePhoto(file);
-  try {
+async function thumbnailFromDecoded(bitmap: DecodedPhoto) {
     const side = Math.min(bitmap.width, bitmap.height);
     const sourceX = (bitmap.width - side) / 2;
     const sourceY = (bitmap.height - side) / 2;
@@ -45,18 +43,13 @@ export async function createPhotoThumbnail(file: Blob) {
     if (!context) throw new Error("Canvas is unavailable");
     context.drawImage(bitmap.source, sourceX, sourceY, side, side, 0, 0, THUMBNAIL_SIZE, THUMBNAIL_SIZE);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", THUMBNAIL_QUALITY));
-    if (!blob || blob.type !== "image/webp" || blob.size <= 0) {
+    if (!blob || blob.type !== "image/webp" || blob.size <= 0 || blob.size > PHOTO_IMAGE_DELIVERY.thumbnail.maxSizeBytes) {
       throw new Error("Thumbnail conversion failed");
     }
     return blob;
-  } finally {
-    bitmap.release();
-  }
 }
 
-export async function createPhotoPreview(file: Blob) {
-  const bitmap = await decodePhoto(file);
-  try {
+async function previewFromDecoded(bitmap: DecodedPhoto) {
     const scale = Math.min(1, PHOTO_IMAGE_DELIVERY.preview.maxDimension / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -69,9 +62,27 @@ export async function createPhotoPreview(file: Blob) {
       if (blob?.type === "image/webp" && blob.size > 0 && blob.size <= PHOTO_IMAGE_DELIVERY.preview.maxSizeBytes) return blob;
     }
     throw new Error("Preview conversion exceeded the storage limit");
-  } finally {
-    bitmap.release();
-  }
+}
+
+export async function createPhotoThumbnail(file: Blob) {
+  const bitmap = await decodePhoto(file);
+  try { return await thumbnailFromDecoded(bitmap); } finally { bitmap.release(); }
+}
+
+export async function createPhotoPreview(file: Blob) {
+  const bitmap = await decodePhoto(file);
+  try { return await previewFromDecoded(bitmap); } finally { bitmap.release(); }
+}
+
+// Decode once, encode sequentially to limit mobile memory.
+export async function createPhotoDerivatives(file: Blob, options = { thumbnail: true, preview: true }) {
+  let bitmap: DecodedPhoto;
+  try { bitmap = await decodePhoto(file); } catch { return { thumbnail: null, preview: null }; }
+  try {
+    const thumbnail = options.thumbnail ? await thumbnailFromDecoded(bitmap).catch(() => null) : null;
+    const preview = options.preview ? await previewFromDecoded(bitmap).catch(() => null) : null;
+    return { thumbnail, preview };
+  } finally { bitmap.release(); }
 }
 
 export const PHOTO_THUMBNAIL_SIZE = THUMBNAIL_SIZE;
