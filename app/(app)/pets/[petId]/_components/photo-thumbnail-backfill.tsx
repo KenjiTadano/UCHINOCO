@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { hasMatchingImageSignature } from "@/lib/image-signature";
-import { createPhotoPreview, createPhotoThumbnail } from "@/lib/photo-thumbnail";
+import { createPhotoDerivatives } from "@/lib/photo-thumbnail";
 import { PHOTO_IMAGE_DELIVERY } from "@/lib/photo-image-delivery";
 import { createClient } from "@/lib/supabase/client";
 import { finalizeThumbnailBackfill, prepareThumbnailBackfillBatch, refreshThumbnailBackfillViews } from "../thumbnail-backfill-actions";
@@ -16,14 +16,15 @@ type Progress = {
 
 export function PhotoThumbnailBackfill({ petId, initialPendingCount }: { petId: string; initialPendingCount: number | null }) {
   const mounted = useRef(true);
+  const running = useRef(false);
   const abortController = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
-  const [pendingCount, setPendingCount] = useState<number | null>(initialPendingCount);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
       mounted.current = false;
       abortController.current?.abort();
@@ -31,25 +32,27 @@ export function PhotoThumbnailBackfill({ petId, initialPendingCount }: { petId: 
   }, []);
 
   async function startBackfill() {
-    if (pending) return;
+    if (running.current || !mounted.current) return;
+    running.current = true;
     setPending(true);
     setMessage(null);
     setError(null);
     let cursor: { createdAt: string; id: string } | null = null;
     let processed = 0;
     let succeeded = 0;
+    let changed = 0;
     let failed = 0;
     let total = initialPendingCount ?? 0;
 
     try {
-      while (mounted.current) {
+      while (mounted.current && document.visibilityState === "visible") {
         const batch = await prepareThumbnailBackfillBatch(petId, cursor);
+        if (!mounted.current || document.visibilityState !== "visible") break;
         if (!batch.success) {
           throw new Error(batch.message ?? "対象の写真を取得できませんでした。");
         }
         if (cursor === null) {
           total = batch.remainingCount;
-          setPendingCount(total);
         }
         failed += batch.failedCount;
         processed += batch.failedCount;
@@ -62,7 +65,7 @@ export function PhotoThumbnailBackfill({ petId, initialPendingCount }: { petId: 
         }
 
         for (const item of batch.items) {
-          if (!mounted.current) break;
+          if (!mounted.current || document.visibilityState !== "visible") break;
           if (item.previewReady && !item.needsThumbnail) {
             succeeded += 1;
             processed += 1;
@@ -85,11 +88,13 @@ export function PhotoThumbnailBackfill({ petId, initialPendingCount }: { petId: 
             });
             if (!response.ok) throw new Error("元画像を取得できませんでした。");
             const original = await response.blob();
-            const thumbnail = item.needsThumbnail ? await createPhotoThumbnail(original) : null;
-            const preview = item.previewReady ? null : await createPhotoPreview(original);
+            if (!mounted.current) break;
+            const { thumbnail, preview } = await createPhotoDerivatives(original, { thumbnail: item.needsThumbnail, preview: !item.previewReady });
+            if ((item.needsThumbnail && !thumbnail) || (!item.previewReady && !preview)) throw new Error("表示用画像を作成できませんでした。");
             if (thumbnail && !(await hasMatchingImageSignature(thumbnail, "image/webp"))) throw new Error("サムネイルを作成できませんでした。");
             if (preview && !(await hasMatchingImageSignature(preview, "image/webp"))) throw new Error("PREVIEWを作成できませんでした。");
 
+            if (!mounted.current) break;
             const storage = createClient().storage.from("pet-photo-thumbnails");
             const [thumbnailUpload, previewUpload] = await Promise.all([
               thumbnail && item.thumbnailPath && item.thumbnailToken ? storage.uploadToSignedUrl(item.thumbnailPath, item.thumbnailToken, thumbnail, { contentType: "image/webp", cacheControl: PHOTO_IMAGE_DELIVERY.thumbnail.cacheControl, upsert: false }) : Promise.resolve({ error: null }),
@@ -98,11 +103,13 @@ export function PhotoThumbnailBackfill({ petId, initialPendingCount }: { petId: 
             void thumbnailUpload;
             void previewUpload;
 
+            if (!mounted.current) break;
             const finalized = await finalizeThumbnailBackfill(petId, item.photoId);
             if (!finalized.success) {
               throw new Error(finalized.message ?? "PREVIEWの保存に失敗しました。");
             }
             succeeded += 1;
+            changed += 1;
           } catch (cause) {
             if (cause instanceof DOMException && cause.name === "AbortError") break;
             failed += 1;
@@ -113,54 +120,60 @@ export function PhotoThumbnailBackfill({ petId, initialPendingCount }: { petId: 
               setProgress({ processed, total, succeeded, failed });
             }
           }
+          await new Promise<void>((resolve) => setTimeout(resolve, 1000));
         }
 
-        if (!mounted.current || !batch.nextCursor) break;
+        if (!mounted.current || document.visibilityState !== "visible" || !batch.nextCursor) break;
         cursor = batch.nextCursor;
       }
 
       if (mounted.current) {
-        if (succeeded > 0) {
-          await refreshThumbnailBackfillViews(petId);
+        const completed = document.visibilityState === "visible" && processed >= total && failed === 0;
+        if (completed) {
+          try { sessionStorage.setItem(`uchinoco:derivative-scan:${petId}`, JSON.stringify({ total, checkedAt: Date.now() })); } catch { /* optional session hint */ }
         }
-        setPendingCount(failed);
-        setMessage(failed === 0 ? "すべての写真を軽量化しました。" : `${succeeded}枚成功 / ${failed}枚失敗しました。失敗した写真は再実行できます。`);
+        setMessage(completed ? "表示用画像の準備が完了しました。" : "残りの写真は次回の表示時に自動で準備します。");
+        if (changed > 0) await refreshThumbnailBackfillViews(petId);
       }
     } catch (cause) {
       if (mounted.current) {
         setError(cause instanceof Error ? cause.message : "写真の軽量化に失敗しました。もう一度お試しください。");
       }
     } finally {
+      running.current = false;
       if (mounted.current) setPending(false);
     }
   }
 
+  const startAutomatically = useEffectEvent(() => {
+    if (initialPendingCount === 0 || running.current || document.visibilityState !== "visible") return;
+    try {
+      const previous = JSON.parse(sessionStorage.getItem(`uchinoco:derivative-scan:${petId}`) ?? "null") as { total: number; checkedAt: number } | null;
+      if (initialPendingCount !== null && previous?.total === initialPendingCount && Date.now() - previous.checkedAt < 10 * 60_000) return;
+    } catch { /* continue if storage is unavailable */ }
+    void startBackfill();
+  });
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === "visible") timer = setTimeout(() => startAutomatically(), 5000);
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("online", schedule);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("online", schedule);
+    };
+  }, [petId, initialPendingCount]);
+
+  if (!pending && !error && !message) return null;
   return (
-    <section className="app-card-flat" aria-labelledby="thumbnail-backfill-heading">
-      <h2 id="thumbnail-backfill-heading" className="font-semibold">
-        写真表示用の画像を準備
-      </h2>
-      <p className="app-help mt-1">一覧用thumbnailとアルバム編集用previewを用意します。元写真は変更されません。</p>
-
-      {progress && pending ? (
-        <p className="mt-3 text-sm" role="status" aria-live="polite">
-          {progress.processed} / {progress.total}枚を処理中...
-        </p>
-      ) : null}
-      {message ? (
-        <p className="app-success mt-3" role="status">
-          {message}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="app-error mt-3" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <button className="app-button-secondary mt-4 w-full sm:w-auto" type="button" onClick={startBackfill} disabled={pending || pendingCount === 0}>
-        {pending ? "表示用画像を準備中..." : pendingCount === 0 ? "表示用画像は準備済みです" : pendingCount === null ? "既存写真を確認する" : `既存写真を確認する（${pendingCount}枚）`}
-      </button>
-    </section>
+    <div className="app-help" role="status" aria-live="polite">
+      {pending ? `表示用画像を自動で準備中${progress ? `（${progress.processed} / ${progress.total}枚）` : ""}。このまま写真を見ることができます。` : error ? "表示用画像の準備を次回の表示時に再試行します。" : message}
+    </div>
   );
 }
