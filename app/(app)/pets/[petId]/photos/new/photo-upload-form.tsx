@@ -9,8 +9,9 @@ import { createClient } from "@/lib/supabase/client";
 import { convertHeicToJpeg, extractExifDateTime, isHeicCandidate } from "@/lib/exif-date";
 import { parseTokyoLocalDateTime } from "@/lib/photo-timeline";
 import { hasMatchingImageSignature } from "@/lib/image-signature";
-import { createPhotoPreview, createPhotoThumbnail } from "@/lib/photo-thumbnail";
+import { createPhotoDerivatives } from "@/lib/photo-thumbnail";
 import { PHOTO_IMAGE_DELIVERY } from "@/lib/photo-image-delivery";
+import { MAX_SELECTED_PHOTOS, PHOTO_UPLOAD_CONCURRENCY, PHOTO_UPLOAD_REQUEST_SIZE, photoUploadChunks } from "@/lib/photo-upload-batch";
 import { finalizePhotoUploads, preparePhotoUploads } from "../actions";
 import { FavoriteButton } from "@/app/_components/ui";
 
@@ -32,7 +33,7 @@ type RecentPhoto = {
   href: string;
 };
 
-const MAX_FILES = 10;
+const MAX_FILES = MAX_SELECTED_PHOTOS;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const FUTURE_TOLERANCE_MILLISECONDS = 5 * 60 * 1000;
@@ -61,6 +62,8 @@ function formatJaDate(isoLocal: string) {
 export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosHref }: { petId: string; returnTo: string; recentPhotos?: RecentPhoto[]; allPhotosHref: string }) {
   const router = useRouter();
   const objectUrls = useRef(new Set<string>());
+  const ingesting = useRef(false);
+  const mounted = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
@@ -73,14 +76,17 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
   const exifChecking = photos.some((photo) => photo.dateSource === "checking");
 
   useEffect(() => {
+    mounted.current = true;
     const urls = objectUrls.current;
     return () => {
+      mounted.current = false;
       urls.forEach((url) => URL.revokeObjectURL(url));
       urls.clear();
     };
   }, []);
 
   async function ingestFiles(selected: File[]) {
+    if (pending || ingesting.current) return;
     setError(null);
     setDuplicateNotice(null);
 
@@ -88,23 +94,24 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
       return;
     }
     if (photos.length + selected.length > MAX_FILES) {
-      setError("写真は1回につき10枚まで選択できます。");
+      setError(`一度に${MAX_FILES}枚まで選択できます。あと${MAX_FILES - photos.length}枚追加できます。`);
       return;
     }
 
-    const invalid = selected.find((file) => (!ACCEPTED_TYPES.has(file.type) && !isHeicCandidate(file)) || file.size <= 0 || file.size > MAX_FILE_SIZE);
-    if (invalid) {
-      setError("JPEG・PNG・WebP・HEIC・HEIF形式で、1枚10MB以下の有効な写真を選択してください。");
-      return;
-    }
-
+    ingesting.current = true;
     setPreparing(true);
     let conversionFailures = 0;
     let batchDuplicates = 0;
     const additions: SelectedPhoto[] = [];
     const knownHashes = new Set(photos.map((photo) => photo.contentHash));
     try {
-      for (const originalFile of selected) {
+      for (const [index, originalFile] of selected.entries()) {
+        if (!mounted.current) break;
+        setStatus(`写真を準備中：${index + 1} / ${selected.length}枚`);
+        if ((!ACCEPTED_TYPES.has(originalFile.type) && !isHeicCandidate(originalFile)) || originalFile.size <= 0 || originalFile.size > MAX_FILE_SIZE) {
+          conversionFailures += 1;
+          continue;
+        }
         try {
           const originalTakenAt = await extractExifDateTime(originalFile);
           const file = isHeicCandidate(originalFile) ? await convertHeicToJpeg(originalFile, MAX_FILE_SIZE) : originalFile;
@@ -117,31 +124,16 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
             conversionFailures += 1;
             continue;
           }
-          let thumbnail: Blob | null = null;
-          try {
-            const generatedThumbnail = await createPhotoThumbnail(file);
-            if (await hasMatchingImageSignature(generatedThumbnail, "image/webp")) {
-              thumbnail = generatedThumbnail;
-            }
-          } catch {
-            // WebP canvas encoding is not available in every browser.
-          }
-          let preview: Blob | null = null;
-          try {
-            const generatedPreview = await createPhotoPreview(file);
-            if (await hasMatchingImageSignature(generatedPreview, "image/webp")) preview = generatedPreview;
-          } catch {
-            // Original uploads remain valid when preview encoding is unavailable.
-          }
+          const contentHash = await sha256Hex(file);
+          if (knownHashes.has(contentHash)) { batchDuplicates += 1; continue; }
+          const derivatives = await createPhotoDerivatives(file);
+          const thumbnail = derivatives.thumbnail && await hasMatchingImageSignature(derivatives.thumbnail, "image/webp") ? derivatives.thumbnail : null;
+          const preview = derivatives.preview && await hasMatchingImageSignature(derivatives.preview, "image/webp") ? derivatives.preview : null;
 
           const takenAt = originalTakenAt ?? (await extractExifDateTime(file));
-          const contentHash = await sha256Hex(file);
-          if (knownHashes.has(contentHash)) {
-            batchDuplicates += 1;
-            continue;
-          }
+          if (!mounted.current) break;
           knownHashes.add(contentHash);
-          const previewUrl = URL.createObjectURL(file);
+          const previewUrl = URL.createObjectURL(thumbnail ?? preview ?? file);
           objectUrls.current.add(previewUrl);
           additions.push({
             id: crypto.randomUUID(),
@@ -162,13 +154,14 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
         setPhotos((current) => [...current, ...additions]);
       }
       if (conversionFailures > 0) {
-        setError(`${conversionFailures}枚の画像形式を確認できませんでした。別の写真を選択してください。`);
+        setError(`${conversionFailures}枚を選択できませんでした。対応形式・1枚10MB以下かご確認ください。他の写真はそのまま追加できます。`);
       }
       if (batchDuplicates > 0) {
         setDuplicateNotice(`${batchDuplicates}枚は同じ写真のため追加しません。`);
       }
     } finally {
-      setPreparing(false);
+      ingesting.current = false;
+      if (mounted.current) { setPreparing(false); setStatus(null); }
     }
   }
 
@@ -197,7 +190,7 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || preparing) {
+    if (pending || preparing || ingesting.current) {
       return;
     }
     if (photos.length === 0) {
@@ -225,102 +218,75 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
     setError(null);
     setStatus("アップロードを準備中...");
 
+    let savedCount = 0;
+    let failedCount = 0;
+    let duplicateCount = 0;
+    let mediaReadyCount = 0;
+    let candidateBecameReady = false;
+    let processedCount = 0;
     try {
-      const prepared = await preparePhotoUploads(
-        petId,
-        photos.map((photo) => ({
-          clientId: photo.id,
-          mimeType: photo.file.type,
-          size: photo.file.size,
-          contentHash: photo.contentHash,
-        })),
-      );
-
-      if (!prepared.success) {
-        setError(prepared.message ?? "写真のアップロード準備に失敗しました。");
-        return;
-      }
-      if (prepared.duplicateCount > 0) {
-        setDuplicateNotice(`${prepared.duplicateCount}枚はすでに保存されているため追加しません。`);
-      }
-      if (prepared.uploads.length === 0) {
-        setStatus(null);
-        setPending(false);
-        return;
-      }
-
-      setStatus("写真をアップロード中...");
-      const photoById = new Map(photos.map((photo) => [photo.id, photo]));
       const supabase = createClient();
-      const uploadResults = await Promise.all(
-        prepared.uploads.map(async (upload) => {
-          const selectedPhoto = photoById.get(upload.clientId);
-          if (!selectedPhoto) {
-            return null;
+      const photoById = new Map(photos.map((photo) => [photo.id, photo]));
+      for (const batch of photoUploadChunks(photos, PHOTO_UPLOAD_REQUEST_SIZE)) {
+        if (!mounted.current) return;
+        setStatus(`写真を保存中：${processedCount} / ${photos.length}枚`);
+        const prepared = await preparePhotoUploads(petId, batch.map((photo) => ({
+          clientId: photo.id, mimeType: photo.file.type, size: photo.file.size, contentHash: photo.contentHash,
+        })));
+        if (!prepared.success) {
+          failedCount += batch.length;
+          processedCount += batch.length;
+          continue;
+        }
+        duplicateCount += prepared.duplicateCount;
+        failedCount += prepared.failedCount;
+        const uploadedPhotos: Array<{ clientId: string; storagePath: string; thumbnailPath: string | null; previewPath: string | null; contentHash: string }> = [];
+        for (const group of photoUploadChunks(prepared.uploads, PHOTO_UPLOAD_CONCURRENCY)) {
+          const results = await Promise.all(group.map(async (upload) => {
+            const selectedPhoto = photoById.get(upload.clientId);
+            if (!selectedPhoto) return null;
+            try {
+              const { error: uploadError } = await supabase.storage.from("pet-photos").uploadToSignedUrl(upload.path, upload.token, selectedPhoto.file, {
+                contentType: selectedPhoto.file.type, cacheControl: PHOTO_IMAGE_DELIVERY.thumbnail.cacheControl,
+              });
+              if (uploadError) return null;
+              const thumbnailUploadError = selectedPhoto.thumbnail ? (await supabase.storage.from("pet-photo-thumbnails").uploadToSignedUrl(upload.thumbnailPath, upload.thumbnailToken, selectedPhoto.thumbnail, { contentType: "image/webp", cacheControl: PHOTO_IMAGE_DELIVERY.thumbnail.cacheControl }).catch(() => ({ error: true }))).error : true;
+              const previewUploadError = selectedPhoto.preview && upload.previewPath && upload.previewToken ? (await supabase.storage.from("pet-photo-thumbnails").uploadToSignedUrl(upload.previewPath, upload.previewToken, selectedPhoto.preview, { contentType: "image/webp", cacheControl: PHOTO_IMAGE_DELIVERY.preview.cacheControl }).catch(() => ({ error: true }))).error : true;
+              return { clientId: upload.clientId, storagePath: upload.path, thumbnailPath: thumbnailUploadError ? null : upload.thumbnailPath, previewPath: previewUploadError ? null : upload.previewPath, contentHash: upload.contentHash };
+            } catch { return null; }
+          }));
+          for (const result of results) {
+            if (result) uploadedPhotos.push(result);
+            else failedCount += 1;
           }
-
-          const { error: uploadError } = await supabase.storage.from("pet-photos").uploadToSignedUrl(upload.path, upload.token, selectedPhoto.file, {
-            contentType: selectedPhoto.file.type,
-            cacheControl: PHOTO_IMAGE_DELIVERY.thumbnail.cacheControl,
-          });
-
-          if (uploadError) return null;
-
-          const thumbnailUploadError = selectedPhoto.thumbnail ? (await supabase.storage.from("pet-photo-thumbnails").uploadToSignedUrl(upload.thumbnailPath, upload.thumbnailToken, selectedPhoto.thumbnail, { contentType: "image/webp", cacheControl: PHOTO_IMAGE_DELIVERY.thumbnail.cacheControl })).error : true;
-          const previewUploadError = selectedPhoto.preview && upload.previewPath && upload.previewToken ? (await supabase.storage.from("pet-photo-thumbnails").uploadToSignedUrl(upload.previewPath, upload.previewToken, selectedPhoto.preview, { contentType: "image/webp", cacheControl: PHOTO_IMAGE_DELIVERY.preview.cacheControl })).error : true;
-
-          return {
-            clientId: upload.clientId,
-            storagePath: upload.path,
-            thumbnailPath: thumbnailUploadError ? null : upload.thumbnailPath,
-            previewPath: previewUploadError ? null : upload.previewPath,
-            contentHash: upload.contentHash,
-          };
-        }),
-      );
-      const uploadedPhotos = uploadResults.filter(
-        (
-          upload,
-        ): upload is {
-          clientId: string;
-          storagePath: string;
-          thumbnailPath: string | null;
-          previewPath: string | null;
-          contentHash: string;
-        } => upload !== null,
-      );
-      const uploadFailedCount = prepared.failedCount + prepared.uploads.length - uploadedPhotos.length;
-
-      if (uploadedPhotos.length === 0) {
-        router.replace(
-          `/pets/${petId}?${new URLSearchParams({
-            message: resultMessage(photos.length, 0, photos.length),
-          }).toString()}`,
-        );
+        }
+        if (uploadedPhotos.length > 0) {
+          const finalized = await finalizePhotoUploads(petId, uploadedPhotos.map((upload) => ({
+            storagePath: upload.storagePath, thumbnailPath: upload.thumbnailPath, previewPath: upload.previewPath,
+            takenAt: photoById.get(upload.clientId)?.takenAt || null, favorite: photoById.get(upload.clientId)?.favorite, contentHash: upload.contentHash,
+          })));
+          savedCount += finalized.savedCount;
+          failedCount += finalized.failedCount;
+          duplicateCount += finalized.duplicateCount;
+          mediaReadyCount += finalized.mediaReadyCount ?? 0;
+          candidateBecameReady ||= Boolean(finalized.candidateBecameReady);
+        }
+        processedCount += batch.length;
+        setStatus(`写真を保存中：${processedCount} / ${photos.length}枚`);
+      }
+      if (duplicateCount > 0) setDuplicateNotice(`${duplicateCount}枚はすでに保存されています。`);
+      if (failedCount > 0) {
+        setError(`${savedCount}枚保存済み、${failedCount}枚は保存できませんでした。再実行時に保存済み写真は重複チェックで除外されます。`);
         return;
       }
-
-      setStatus("写真を保存中...");
-      const finalized = await finalizePhotoUploads(
-        petId,
-        uploadedPhotos.map((upload) => ({
-          storagePath: upload.storagePath,
-          thumbnailPath: upload.thumbnailPath,
-          previewPath: upload.previewPath,
-          takenAt: photoById.get(upload.clientId)?.takenAt || null,
-          favorite: photoById.get(upload.clientId)?.favorite,
-          contentHash: upload.contentHash,
-        })),
-      );
-      const failedCount = uploadFailedCount + finalized.failedCount;
-      const duplicateCount = prepared.duplicateCount + finalized.duplicateCount;
-      const intakeNotice = finalized.savedCount > 0 ? (finalized.candidateBecameReady ? " AIがアルバムをまとめられる枚数になりました。写真の整理はあとで続けます。" : " AIが思い出を整理しています。完了を待たずに写真を見ることができます。") : "";
-      const destination = new URL(finalized.savedCount > 0 ? returnTo : `/pets/${petId}`, window.location.origin);
-      destination.searchParams.set("message", `${resultMessage(photos.length, finalized.savedCount, failedCount)}${duplicateCount ? `${duplicateCount}枚はすでに保存されています。` : ""}${intakeNotice}`);
+      if (savedCount === 0 && duplicateCount === 0) return;
+      const intakeNotice = savedCount > 0 ? (candidateBecameReady ? " AIがアルバムをまとめられる枚数になりました。写真の整理はあとで続けます。" : " AIが思い出を整理しています。完了を待たずに写真を見ることができます。") : "";
+      const mediaNotice = mediaReadyCount < savedCount ? " 表示用画像は写真一覧で自動準備します。" : "";
+      const destination = new URL(returnTo, window.location.origin);
+      destination.searchParams.set("message", `${resultMessage(photos.length, savedCount, failedCount)}${duplicateCount ? `${duplicateCount}枚はすでに保存されています。` : ""}${intakeNotice}${mediaNotice}`);
       router.replace(`${destination.pathname}${destination.search}`);
-      router.refresh();
     } catch {
-      setError("写真を保存できませんでした。通信状態を確認して再度お試しください。");
+      setError(`通信が中断されました。確認済み：${savedCount}枚保存。選択は保持されます。再試行時に保存済み写真は重複チェックで除外されます。`);
     } finally {
       setPending(false);
       setStatus(null);
@@ -378,7 +344,7 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
           </div>
         </div>
         <p className="add-dropzone-title">写真を選んで追加する</p>
-        <p className="add-dropzone-help">{preparing ? "HEIC画像を変換しています..." : "ドラッグ＆ドロップでも追加できます"}</p>
+        <p className="add-dropzone-help">{preparing ? (status ?? "写真を自動で軽量化しています...") : `最大${MAX_FILES}枚をまとめて選択できます（1枚10MBまで）`}</p>
         <button type="button" className="add-dropzone-cta ds-focus" onClick={() => fileInputRef.current?.click()} disabled={busy || photos.length >= MAX_FILES}>
           写真を選択
         </button>
@@ -429,13 +395,13 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
                       写真{index + 1}の撮影日時
                     </label>
                     <div className="flex items-center gap-1">
-                      <FavoriteButton favorite={photo.favorite} disabled={pending} onClick={() => setPhotos((current) => current.map((item) => (item.id === photo.id ? { ...item, favorite: !item.favorite } : item)))} />
-                      <button className="add-remove ds-focus" type="button" onClick={() => removePhoto(photo.id)} disabled={pending} aria-label={`写真${index + 1}を選択から外す`}>
+                      <FavoriteButton favorite={photo.favorite} disabled={busy} onClick={() => setPhotos((current) => current.map((item) => (item.id === photo.id ? { ...item, favorite: !item.favorite } : item)))} />
+                      <button className="add-remove ds-focus" type="button" onClick={() => removePhoto(photo.id)} disabled={busy} aria-label={`写真${index + 1}を選択から外す`}>
                         外す
                       </button>
                     </div>
                   </div>
-                  <input id={`photo-taken-at-${photo.id}`} type="datetime-local" value={photo.takenAt} disabled={pending || photo.dateSource === "checking"} onChange={(event) => updateTakenAt(photo.id, event.target.value)} className="app-input mt-1 !min-h-9 text-[12px]" />
+                  <input id={`photo-taken-at-${photo.id}`} type="datetime-local" value={photo.takenAt} disabled={busy || photo.dateSource === "checking"} onChange={(event) => updateTakenAt(photo.id, event.target.value)} className="app-input mt-1 !min-h-9 text-[12px]" />
                 </div>
               </li>
             ))}
