@@ -1,6 +1,7 @@
 "use server";
 
 import OpenAI from "openai";
+import { isSupportedAnalysisSourceSize } from "@/lib/photo-analysis-policy";
 import { createClient } from "@/lib/supabase/server";
 import { getPhotoIntelligenceCache, photoIntelligenceCacheKey, setPhotoIntelligenceCache } from "@/lib/photo-intelligence/cache";
 import { PHOTO_INTELLIGENCE_VERSION } from "@/lib/photo-intelligence/config";
@@ -23,7 +24,6 @@ import { analyzeSmartCropPhoto } from "../smart-crop/actions";
 import { createCachedSignedImageUrls, createPhotoPreviewUrls, ORIGINAL_PHOTO_BUCKET, PHOTO_IMAGE_BUCKET } from "@/lib/photo-image-delivery";
 
 const DEFAULT_VISION_MODEL = "gpt-4o";
-const MAX_AI_IMAGE_SIZE = 5 * 1024 * 1024;
 const SUCCESS_TTL_MS = 30 * 60 * 1000;
 const FAILURE_TTL_MS = 2 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -210,6 +210,9 @@ export async function analyzePhotoIntelligence(petId: string, photoId: string, f
   if (!ALLOWED_MIME.has(blob.type)) {
     return emptyResult("この画像形式は対応していません。");
   }
+  if (!isSupportedAnalysisSourceSize(blob.size)) {
+    return emptyResult("AI解析できる画像サイズは10MBまでです。");
+  }
 
   let imageBytes: Uint8Array;
   try {
@@ -341,41 +344,6 @@ export async function analyzePhotoIntelligence(petId: string, photoId: string, f
           forceReanalyze: force,
           allowLargeImageDegrade: options?.allowLargeImageDegrade,
         }).then((result) => result.analysis ?? centerAnalysis(technical.signals.width || 1000, technical.signals.height || 1000));
-
-  if (blob.size > MAX_AI_IMAGE_SIZE && options?.allowLargeImageDegrade) {
-    const cropAnalysis = await cropPromise;
-    const analysis = cropAnalysis ?? centerAnalysis(technical.signals.width || 1000, technical.signals.height || 1000);
-    const baseIntelligence = buildPhotoIntelligence({
-      photoId: photo.id,
-      analysis,
-      technical,
-      vision: null,
-      visionFailed: false,
-    });
-    const intelligence = {
-      ...baseIntelligence,
-      warnings: [...baseIntelligence.warnings, "LARGE_IMAGE_SKIPPED"],
-    };
-    setPhotoIntelligenceCache(cacheKey, { intelligence, parts: technical.parts, signals: signalSnapshot(technical.signals) }, FAILURE_TTL_MS);
-    return {
-      ok: true,
-      message: "画像が5MBを超えるため意味解析をスキップしました。",
-      photoId: photo.id,
-      petId: pet.id,
-      storagePath: photo.storage_path,
-      imageUrl: originalUrl,
-      previewUrl,
-      thumbnailUrl,
-      intelligence,
-      parts: technical.parts,
-      signals: signalSnapshot(technical.signals),
-      fromCache: false,
-      cropFromCache: Boolean(cachedCrop),
-      visionCalled: false,
-      visionFailed: false,
-      cacheSource: null,
-    };
-  }
 
   if (analysisReadPlan({ force, memoryHit: false, dbHit: Boolean(storedVision) }) === "db" && storedVision && stored) {
     const cropAnalysis = await cropPromise;
