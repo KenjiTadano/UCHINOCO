@@ -260,7 +260,7 @@ export default async function PetDetailPage({ params, searchParams }: PetDetailP
         />
       )}
 
-      <PhotoThumbnailBackfill petId={pet.id} initialPendingCount={backfillCountResult.error ? null : (backfillCountResult.count ?? 0)} />
+      <PhotoThumbnailBackfill key={pet.id} petId={pet.id} initialPendingCount={backfillCountResult.error ? null : (backfillCountResult.count ?? 0)} />
       {!hashBackfillCountResult.error ? <ContentHashBackfill petId={pet.id} initialPendingCount={hashBackfillCountResult.count ?? 0} /> : null}
     </main>
   );
