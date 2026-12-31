@@ -1,6 +1,6 @@
 "use server";
 
-import { canClaimAnalysis, MAX_ANALYSIS_ATTEMPTS, ANALYSIS_STALE_MS } from "@/lib/photo-analysis-policy";
+import { canClaimAnalysis, MAX_ANALYSIS_ATTEMPTS, ANALYSIS_STALE_MS, isSupportedAnalysisSourceSize } from "@/lib/photo-analysis-policy";
 import OpenAI from "openai";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -28,7 +28,6 @@ export type DeletePhotoState = {
 
 const PROMPT_VERSION = "photo-analysis-v1";
 const DEFAULT_VISION_MODEL = "gpt-4o";
-const MAX_AI_IMAGE_SIZE = 5 * 1024 * 1024;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALLOWED_MIME_TYPES = new Set([
@@ -810,9 +809,9 @@ export async function analyzePhoto(
       await markFailed("unsupported_image");
       return errorState("この画像形式はAI解析に対応していません。");
     }
-    if (image.size > MAX_AI_IMAGE_SIZE) {
-      await markFailed("image_too_large");
-      return errorState("AI解析できる画像サイズは5MBまでです。");
+    if (!isSupportedAnalysisSourceSize(image.size)) {
+      await markFailed("image_exceeds_upload_limit");
+      return errorState("AI解析できる画像サイズは10MBまでです。");
     }
 
     let imageBytes: Uint8Array;
