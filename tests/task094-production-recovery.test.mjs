@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPhotoThumbnail, createPhotoPreview } from "../lib/photo-thumbnail.ts";
+import { createPhotoThumbnail, createPhotoPreview, createPhotoDerivatives } from "../lib/photo-thumbnail.ts";
 
 test("browser decoder fallback produces WebP derivatives and revokes URLs", async (t) => {
   const original = Object.fromEntries(["createImageBitmap", "Image", "document"].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
@@ -27,6 +27,10 @@ test("browser decoder fallback produces WebP derivatives and revokes URLs", asyn
   globalThis.createImageBitmap=async()=>({width:800,height:600,close:()=>closed++});
   await createPhotoThumbnail(originalPhoto);
   assert.equal(closed,1);
+  const derivatives = await createPhotoDerivatives(originalPhoto);
+  assert.equal(derivatives.thumbnail.type, "image/webp");
+  assert.equal(derivatives.preview.type, "image/webp");
+  assert.equal(closed,2); // one decode for both derivatives
   assert.equal(revoked.length,2);
   globalThis.createImageBitmap=async()=>{throw new Error("unsupported");};
   globalThis.Image=class {set src(value) {queueMicrotask(()=>this.onerror());}};
