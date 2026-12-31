@@ -1,6 +1,7 @@
 "use server";
 
 import OpenAI from "openai";
+import { isSupportedAnalysisSourceSize } from "@/lib/photo-analysis-policy";
 import { createClient } from "@/lib/supabase/server";
 import { getSmartCropCache, setSmartCropCache, smartCropCacheKey } from "@/lib/smart-crop/cache";
 import { SUBJECT_GEOMETRY, SUBJECT_GEOMETRY_VERSION } from "@/lib/photo-analysis/constants";
@@ -19,7 +20,6 @@ import type { FrameMatchRanking, SmartCropFrameResult, SmartCropPhotoAnalysis } 
 import { parseSmartCropVisionOutput, SMART_CROP_VISION_PROMPT, SMART_CROP_VISION_SCHEMA } from "@/lib/smart-crop/vision-parse";
 
 const DEFAULT_VISION_MODEL = "gpt-4o";
-const MAX_AI_IMAGE_SIZE = 5 * 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -243,8 +243,8 @@ export async function analyzeSmartCropPhoto(petId: string, photoId: string, opti
   if (!ALLOWED_MIME.has(blob.type)) {
     return emptyResult("この画像形式は対応していません。");
   }
-  if (blob.size > MAX_AI_IMAGE_SIZE && !options?.allowLargeImageDegrade) {
-    return emptyResult("AI解析できる画像サイズは5MBまでです。");
+  if (!isSupportedAnalysisSourceSize(blob.size)) {
+    return emptyResult("AI解析できる画像サイズは10MBまでです。");
   }
 
   let imageBytes: Uint8Array;
@@ -258,26 +258,6 @@ export async function analyzeSmartCropPhoto(petId: string, photoId: string, opti
   }
 
   const dims = readImageDimensions(imageBytes, blob.type) ?? { width: 1000, height: 1000 };
-
-  if (blob.size > MAX_AI_IMAGE_SIZE && options?.allowLargeImageDegrade) {
-    const analysis = centerFallbackAnalysis(dims.width, dims.height, "画像が5MBを超えるためAI解析をスキップし、中央基準で表示しています。");
-    const matched = withFramesAndMatch(analysis);
-    return {
-      ok: true,
-      message: "画像が5MBを超えるためAI解析をスキップしました。",
-      warning: analysis.warning ?? null,
-      photoId: photo.id,
-      petId: pet.id,
-      imageUrl: originalUrl,
-      previewUrl,
-      thumbnailUrl,
-      analysis,
-      frames: matched.frames,
-      frameMatch: matched.frameMatch,
-      fromCache: false,
-      cacheSource: null,
-    };
-  }
 
   const ownedPhotoId = photo.id;
   const ownedPetId = pet.id;
