@@ -1,8 +1,15 @@
 export const MAX_ANALYSIS_ATTEMPTS = 3;
+// Match the existing upload contract. The old 5 MiB gate was stricter than upload.
+export const MAX_ANALYSIS_SOURCE_BYTES = 10 * 1024 * 1024;
+export function isSupportedAnalysisSourceSize(bytes: number) {
+  return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= MAX_ANALYSIS_SOURCE_BYTES;
+}
 export const ANALYSIS_RETRY_DELAY_MS = 60_000;
 export const ANALYSIS_STALE_MS = 30 * 60_000;
 
-export const TERMINAL_ANALYSIS_ERRORS = ["storage_missing", "unsupported_image", "image_too_large", "invalid_image_content"] as const;
+// Legacy image_too_large failures are retryable under the existing attempt budget.
+// New over-limit failures are terminal; do not reset attempts or completed rows.
+export const TERMINAL_ANALYSIS_ERRORS = ["storage_missing", "unsupported_image", "image_exceeds_upload_limit", "invalid_image_content"] as const;
 export function isTerminalAnalysisError(code: string | null | undefined) {
   return TERMINAL_ANALYSIS_ERRORS.some((value) => value === code);
 }
