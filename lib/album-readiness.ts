@@ -129,6 +129,16 @@ export function intentFormData(intent: AlbumIntent) {
   return data;
 }
 
+// Allow a short preparation window for safe alternative layouts without
+// changing the minimum viable photo count or excluding a valid small album.
+export function albumLayoutReservePending(intent: AlbumIntent | null, readiness: AlbumReadiness | null, now = Date.now()): boolean {
+  if (intent?.phase !== "preparing" || readiness?.state !== "ready" || readiness.pending <= 0) return false;
+  const elapsed = now - Date.parse(intent.requestedAt);
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= 120_000) return false;
+  const target = Math.min(readiness.total, readiness.required + 4);
+  return readiness.eligibleReady >= readiness.required && readiness.eligibleReady < target;
+}
+
 export function nextAlbumIntentStep(intent: AlbumIntent, readiness: AlbumReadiness, executing: boolean) {
   if (Date.now() - Date.parse(intent.requestedAt) >= ALBUM_INTENT_TTL_MS) return "recover";
   if (executing) return "wait";

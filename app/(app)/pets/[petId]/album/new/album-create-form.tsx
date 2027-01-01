@@ -8,7 +8,7 @@ import { createAlbumDraft, type CreateAlbumState } from "./actions";
 import { AlbumGeneratingScreen, useGeneratingStep } from "./album-generating-screen";
 import { checkAlbumReadiness } from "./readiness-actions";
 import { RecoveryState } from "./recovery-state";
-import { ALBUM_PREPARE_MAX_POLLS, ALBUM_RECOVERY_MAX_RETRIES, albumIntentMatchesSetup, boundedAlbumRecovery, intentFormData, nextAlbumIntentStep, shouldAutoResumeAlbum, validAlbumIntent, type AlbumIntent, type AlbumReadiness } from "@/lib/album-readiness";
+import { ALBUM_PREPARE_MAX_POLLS, ALBUM_RECOVERY_MAX_RETRIES, albumIntentMatchesSetup, albumLayoutReservePending, boundedAlbumRecovery, intentFormData, nextAlbumIntentStep, shouldAutoResumeAlbum, validAlbumIntent, type AlbumIntent, type AlbumReadiness } from "@/lib/album-readiness";
 import { ALBUM_CAPACITIES, ALBUM_PAGE_COUNTS, initialAlbumPageCount, type AlbumPageCount } from "@/lib/album-capacity";
 
 const PERIOD_OPTIONS = [
@@ -190,7 +190,7 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
     if (state.status === "action_required" || state.status === "failed") return;
     const valid = Boolean(current && validAlbumIntent(current, petId, ownedPetKey.split(",")));
     const matchesSetup = Boolean(current && albumIntentMatchesSetup(current, { petId, petIds: selectedIds, period: selected, pageCount, periodFrom, periodTo }));
-    const canResume = shouldAutoResumeAlbum({ intentPresent: Boolean(current), intentValid: valid && matchesSetup, readiness: currentReadiness, generationRunning: pending || executing.current });
+    const canResume = !albumLayoutReservePending(current, currentReadiness) && shouldAutoResumeAlbum({ intentPresent: Boolean(current), intentValid: valid && matchesSetup, readiness: currentReadiness, generationRunning: pending || executing.current });
     logAutoResume(current, currentReadiness, {
       autoResumeTriggered: canResume,
       generationStarted: false,
@@ -233,7 +233,7 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
             setRecovery("準備の有効期限が過ぎました。作成条件を確認して続けられます。");
             return;
           }
-          const next = nextAlbumIntentStep(intent, result, executing.current);
+          const next = albumLayoutReservePending(intent, result) ? "wait" : nextAlbumIntentStep(intent, result, executing.current);
           if (next === "generate") {
             polls.current = 0;
             return;
@@ -309,7 +309,8 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
   const blocked = !readiness || shortage || readiness.state === "action_required";
   const activeRecovery = recovery ?? (state.status === "action_required" || state.status === "failed" ? (state.error ?? "作成条件を確認できます。") : null);
 
-  const showGenerating = (pending && state.status !== "action_required") || (state.status === "complete" && Boolean(state.previewHref)) || (!activeRecovery && !state.error && state.status !== "action_required" && state.status !== "failed" && (intent?.phase === "generating" || (intent && readiness?.state === "ready")));
+  const reservePending = albumLayoutReservePending(intent, readiness);
+  const showGenerating = (pending && state.status !== "action_required") || (state.status === "complete" && Boolean(state.previewHref)) || (!activeRecovery && !state.error && state.status !== "action_required" && state.status !== "failed" && (intent?.phase === "generating" || (intent && readiness?.state === "ready" && !reservePending)));
 
   if (showGenerating) {
     return (
@@ -474,10 +475,10 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
             primaryAction={readiness.action === "login" ? { label: "ログインして続ける", href: `/login?next=${encodeURIComponent(`/pets/${petId}/album/new`)}` } : { label: "条件を変更", onClick: cancelIntent }}
             secondaryAction={{ label: "アルバム一覧へ戻る", href: backHref }}
           />
-        ) : readiness?.state === "preparing" ? (
+        ) : readiness && (readiness.state === "preparing" || reservePending) ? (
           <RecoveryState
             title={intent ? "アルバムを準備しています" : "写真を確認しています"}
-            description={intent ? "写真を確認して、ベストショットを選ぶ準備をしています。準備ができたら、そのままアルバムを作ります。" : "準備を始めると、写真を確認してそのままアルバムを作ります。"}
+            description={reservePending ? "より安全な写真配置のため、追加の写真を確認しています。準備ができたら自動で作成します。" : intent ? "写真を確認して、ベストショットを選ぶ準備をしています。準備ができたら、そのままアルバムを作ります。" : "準備を始めると、写真を確認してそのままアルバムを作ります。"}
             progress={{ ready: readiness.ready, total: readiness.total }}
             secondaryAction={intent ? { label: "作成を中止して条件を変更", onClick: cancelIntent } : undefined}
           />
