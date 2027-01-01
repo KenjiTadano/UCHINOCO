@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { findAnalysisWork } from "@/lib/photo-analysis-queue";
 import { findPhotoIntelligenceWork } from "@/lib/photo-intake-server";
+import { restoreMetadataOnlyAnalysis } from "@/lib/photo-analysis/restore-metadata";
 import { analyzePhoto } from "@/app/(app)/pets/[petId]/photos/[photoId]/actions";
 import { analyzePhotoIntelligence } from "@/app/(app)/dev/photo-intelligence/actions";
 import { analyzeSmartCropPhoto } from "@/app/(app)/dev/smart-crop/actions";
@@ -64,6 +65,10 @@ async function handle(run: boolean, preferred?: IntakeWork["stage"]) {
     let analysisFailed = false;
     if (run && work) {
       if (work.stage === "intelligence") {
+        // Only the authenticated POST worker may persist recovered results.
+        if (await restoreMetadataOnlyAnalysis(supabase, user.id, work.photo, Boolean(work.geometryRequired))) {
+          return json({ ready: true, changed: true, stage: work.stage, waitMs: 1_000, analysisReused: 1, visionCalled: false });
+        }
         if (work.geometryRequired) {
           const result = await analyzeSmartCropPhoto(work.photo.pet_id, work.photo.id, { allowLargeImageDegrade: true });
           return json({ ready: result.ok, changed: result.ok, stage: work.stage, waitMs: 1_000 });
