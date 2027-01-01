@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { recoverStoredPhotoDerivatives } from "@/lib/photo-derivative-server";
 import { PHOTO_IMAGE_DELIVERY, photoPreviewPath, rememberPhotoPreviewPresent } from "@/lib/photo-image-delivery";
 
 const ORIGINAL_BUCKET = "pet-photos";
@@ -260,6 +261,24 @@ export async function finalizeThumbnailBackfill(petId: string, photoId: string):
   }
 
   return { success: true, skipped: false, message: null };
+}
+
+/** Automatic server fallback for the same owner/uploader-scoped saved photo. */
+export async function recoverExistingPhotoDerivatives(petId: string, photoId: string): Promise<FinalizeThumbnailBackfillResult> {
+  if (!UUID_PATTERN.test(photoId)) return { success: false, skipped: false, message: "写真を確認できませんでした。" };
+  const context = await getContext(petId);
+  if (!context) return { success: false, skipped: false, message: "写真を確認できませんでした。" };
+  const { supabase, client, user } = context;
+  const { data: photo, error } = await client.from("photos").select("id, pet_id, uploader_user_id, storage_path, thumbnail_path").eq("id", photoId).eq("pet_id", petId).eq("uploader_user_id", user.id).maybeSingle();
+  if (error || !photo || photo.pet_id !== petId || photo.uploader_user_id !== user.id) return { success: false, skipped: false, message: "写真を確認できませんでした。" };
+  const expected = thumbnailPathFromOriginal(photo.storage_path, user.id, petId);
+  if (!expected || (photo.thumbnail_path && photo.thumbnail_path !== expected)) return { success: false, skipped: false, message: "写真を確認できませんでした。" };
+  try {
+    const recovered = await recoverStoredPhotoDerivatives(supabase, { storagePath: photo.storage_path, userId: user.id, petId, thumbnail: true, preview: true });
+    console.info("Photo derivative recovery", { thumbnail: recovered.thumbnailReason, preview: recovered.previewReason });
+    if (!recovered.thumbnailPath || !recovered.previewPath) return { success: false, skipped: false, message: "表示用画像を準備できませんでした。" };
+    return await finalizeThumbnailBackfill(petId, photoId);
+  } catch { return { success: false, skipped: false, message: "表示用画像を準備できませんでした。" }; }
 }
 
 export async function refreshThumbnailBackfillViews(petId: string) {

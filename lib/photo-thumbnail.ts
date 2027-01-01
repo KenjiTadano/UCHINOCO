@@ -3,6 +3,14 @@ import { PHOTO_IMAGE_DELIVERY } from "./photo-image-delivery.ts";
 const THUMBNAIL_SIZE = PHOTO_IMAGE_DELIVERY.thumbnail.width;
 const THUMBNAIL_QUALITY = PHOTO_IMAGE_DELIVERY.thumbnail.quality / 100;
 
+export type BrowserDerivativeIssue = "decode_failed" | "canvas_unavailable" | "webp_unsupported" | "encode_empty" | "size_limit" | "encode_failed" | "signature_invalid" | "upload_failed" | "token_missing";
+
+class DerivativeError extends Error {
+  readonly issue: BrowserDerivativeIssue;
+  constructor(issue: BrowserDerivativeIssue) { super(issue); this.issue = issue; }
+}
+function issueOf(error: unknown): BrowserDerivativeIssue { return error instanceof DerivativeError ? error.issue : "encode_failed"; }
+
 type DecodedPhoto = { source: CanvasImageSource; width: number; height: number; release: () => void };
 
 // Safari can reject createImageBitmap (or its orientation option) even for a
@@ -40,12 +48,12 @@ async function thumbnailFromDecoded(bitmap: DecodedPhoto) {
     canvas.width = THUMBNAIL_SIZE;
     canvas.height = THUMBNAIL_SIZE;
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas is unavailable");
+    if (!context) throw new DerivativeError("canvas_unavailable");
     context.drawImage(bitmap.source, sourceX, sourceY, side, side, 0, 0, THUMBNAIL_SIZE, THUMBNAIL_SIZE);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", THUMBNAIL_QUALITY));
-    if (!blob || blob.type !== "image/webp" || blob.size <= 0 || blob.size > PHOTO_IMAGE_DELIVERY.thumbnail.maxSizeBytes) {
-      throw new Error("Thumbnail conversion failed");
-    }
+    if (!blob || blob.size <= 0) throw new DerivativeError("encode_empty");
+    if (blob.type !== "image/webp") throw new DerivativeError("webp_unsupported");
+    if (blob.size > PHOTO_IMAGE_DELIVERY.thumbnail.maxSizeBytes) throw new DerivativeError("size_limit");
     return blob;
 }
 
@@ -55,13 +63,15 @@ async function previewFromDecoded(bitmap: DecodedPhoto) {
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas is unavailable");
+    if (!context) throw new DerivativeError("canvas_unavailable");
     context.drawImage(bitmap.source, 0, 0, canvas.width, canvas.height);
     for (const quality of [PHOTO_IMAGE_DELIVERY.preview.quality / 100, 0.72, 0.62]) {
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
-      if (blob?.type === "image/webp" && blob.size > 0 && blob.size <= PHOTO_IMAGE_DELIVERY.preview.maxSizeBytes) return blob;
+      if (!blob || blob.size <= 0) throw new DerivativeError("encode_empty");
+      if (blob.type !== "image/webp") throw new DerivativeError("webp_unsupported");
+      if (blob.size <= PHOTO_IMAGE_DELIVERY.preview.maxSizeBytes) return blob;
     }
-    throw new Error("Preview conversion exceeded the storage limit");
+    throw new DerivativeError("size_limit");
 }
 
 export async function createPhotoThumbnail(file: Blob) {
@@ -77,11 +87,15 @@ export async function createPhotoPreview(file: Blob) {
 // Decode once, encode sequentially to limit mobile memory.
 export async function createPhotoDerivatives(file: Blob, options = { thumbnail: true, preview: true }) {
   let bitmap: DecodedPhoto;
-  try { bitmap = await decodePhoto(file); } catch { return { thumbnail: null, preview: null }; }
+  let thumbnailIssue: BrowserDerivativeIssue | null = null;
+  let previewIssue: BrowserDerivativeIssue | null = null;
+  try { bitmap = await decodePhoto(file); } catch {
+    return { thumbnail: null, preview: null, thumbnailIssue: options.thumbnail ? "decode_failed" as const : null, previewIssue: options.preview ? "decode_failed" as const : null };
+  }
   try {
-    const thumbnail = options.thumbnail ? await thumbnailFromDecoded(bitmap).catch(() => null) : null;
-    const preview = options.preview ? await previewFromDecoded(bitmap).catch(() => null) : null;
-    return { thumbnail, preview };
+    const thumbnail = options.thumbnail ? await thumbnailFromDecoded(bitmap).catch(error => { thumbnailIssue = issueOf(error); return null; }) : null;
+    const preview = options.preview ? await previewFromDecoded(bitmap).catch(error => { previewIssue = issueOf(error); return null; }) : null;
+    return { thumbnail, preview, thumbnailIssue, previewIssue };
   } finally { bitmap.release(); }
 }
 

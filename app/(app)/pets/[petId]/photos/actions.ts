@@ -9,6 +9,7 @@ import { albumCandidateTransition } from "@/lib/photo-intake";
 import { analyticsEventKey, recordProductAnalyticsEvent } from "@/lib/product-analytics-server";
 import { tokyoDateParts, tokyoRange } from "@/lib/uchinoco-now";
 import { createClient } from "@/lib/supabase/server";
+import { DERIVATIVE_BATCH_BUDGET_MS, recoverStoredPhotoDerivatives } from "@/lib/photo-derivative-server";
 
 type PhotoMetadata = {
   clientId: string;
@@ -52,6 +53,8 @@ type FinalizePhotoUpload = {
   storagePath: string;
   thumbnailPath: string | null;
   previewPath?: string | null;
+  clientThumbnailIssue?: string | null;
+  clientPreviewIssue?: string | null;
   takenAt: string | null;
   favorite?: boolean;
   contentHash: string;
@@ -65,6 +68,7 @@ const MAX_PREVIEW_SIZE = PHOTO_IMAGE_DELIVERY.preview.maxSizeBytes;
 const FUTURE_TOLERANCE_MILLISECONDS = 5 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const BROWSER_DERIVATIVE_ISSUES = new Set(["decode_failed", "canvas_unavailable", "webp_unsupported", "encode_empty", "size_limit", "encode_failed", "signature_invalid", "upload_failed", "token_missing"]);
 const IMAGE_EXTENSIONS: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -256,9 +260,17 @@ export async function finalizePhotoUploads(petId: string, uploads: FinalizePhoto
   let mediaReadyCount = 0;
   let analysisQueuedCount = 0;
   const batchId = crypto.randomUUID();
+  let clientThumbnailMissing = 0;
+  let clientPreviewMissing = 0;
+  let serverThumbnailRecovered = 0;
+  let serverPreviewRecovered = 0;
+  let recoveryDeferred = 0;
+  const recoveryReasons: Record<string, number> = {};
+  const browserReasons: Record<string, number> = {};
+  const intakeStartedAt = Date.now();
   const candidateBefore = await countCurrentMonthPhotos(client, petId);
 
-  for (const { storagePath, thumbnailPath, previewPath = null, takenAt: takenAtInput, favorite = false, contentHash } of uploads) {
+  for (const { storagePath, thumbnailPath, previewPath = null, clientThumbnailIssue, clientPreviewIssue, takenAt: takenAtInput, favorite = false, contentHash } of uploads) {
     const pathParts = storagePath.split("/");
     const [pathUserId, pathPetId, year, month, fileName] = pathParts;
     const fileMatch = fileName?.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.(jpg|png|webp)$/i);
@@ -327,6 +339,34 @@ export async function finalizePhotoUploads(petId: string, uploads: FinalizePhoto
       }
     }
 
+    // Missing/failed browser WebP must not prevent registration of the original.
+    // Bound work per request; the automatic photo-list recovery handles the remainder.
+    if (!confirmedThumbnailPath) clientThumbnailMissing += 1;
+    if (!confirmedPreviewPath) clientPreviewMissing += 1;
+    for (const [kind, missing, reported] of [
+      ["thumbnail", !confirmedThumbnailPath, clientThumbnailIssue],
+      ["preview", !confirmedPreviewPath, clientPreviewIssue],
+    ] as const) {
+      if (!missing) continue;
+      const reason = typeof reported === "string" && BROWSER_DERIVATIVE_ISSUES.has(reported) ? reported : "unknown";
+      const key = `${kind}:${reason}`;
+      browserReasons[key] = (browserReasons[key] ?? 0) + 1;
+    }
+    if (!confirmedThumbnailPath || !confirmedPreviewPath) {
+      if (Date.now() - intakeStartedAt < DERIVATIVE_BATCH_BUDGET_MS) {
+        try {
+          const recovered = await recoverStoredPhotoDerivatives(supabase, {
+            storagePath, userId: user.id, petId, thumbnail: !confirmedThumbnailPath, preview: !confirmedPreviewPath,
+          });
+          if (recovered.thumbnailPath) { confirmedThumbnailPath = recovered.thumbnailPath; serverThumbnailRecovered += 1; }
+          if (recovered.previewPath) { confirmedPreviewPath = recovered.previewPath; serverPreviewRecovered += 1; }
+          for (const reason of [recovered.thumbnailReason, recovered.previewReason]) {
+            if (reason !== "not_requested") recoveryReasons[reason] = (recoveryReasons[reason] ?? 0) + 1;
+          }
+        } catch { recoveryReasons.unexpected = (recoveryReasons.unexpected ?? 0) + 1; }
+      } else recoveryDeferred += 1;
+    }
+
     const { data: insertedPhoto, error: insertError } = await client
       .from("photos")
       .insert({
@@ -385,10 +425,17 @@ export async function finalizePhotoUploads(petId: string, uploads: FinalizePhoto
   const transition = candidateBefore != null && candidateAfter != null
     ? albumCandidateTransition(candidateBefore, candidateAfter)
     : null;
-  if (process.env.NODE_ENV !== "production") {
+  {
+    // Fixed counters only: no user IDs, file names, storage paths, tokens or image bytes.
     console.info("Photo intake batch", {
-      batchId,
       photoCount: uploads.length,
+      clientThumbnailMissing,
+      clientPreviewMissing,
+      serverThumbnailRecovered,
+      serverPreviewRecovered,
+      recoveryDeferred,
+      recoveryReasons,
+      browserReasons,
       mediaReadyCount,
       analysisQueuedCount,
       analysisCalled: 0,

@@ -5,7 +5,7 @@ import { hasMatchingImageSignature } from "@/lib/image-signature";
 import { createPhotoDerivatives } from "@/lib/photo-thumbnail";
 import { PHOTO_IMAGE_DELIVERY } from "@/lib/photo-image-delivery";
 import { createClient } from "@/lib/supabase/client";
-import { finalizeThumbnailBackfill, prepareThumbnailBackfillBatch, refreshThumbnailBackfillViews } from "../thumbnail-backfill-actions";
+import { finalizeThumbnailBackfill, prepareThumbnailBackfillBatch, recoverExistingPhotoDerivatives, refreshThumbnailBackfillViews } from "../thumbnail-backfill-actions";
 
 type Progress = {
   processed: number;
@@ -112,7 +112,12 @@ export function PhotoThumbnailBackfill({ petId, initialPendingCount }: { petId: 
             changed += 1;
           } catch (cause) {
             if (cause instanceof DOMException && cause.name === "AbortError") break;
-            failed += 1;
+            if (!mounted.current || document.visibilityState !== "visible") break;
+            try {
+              const recovered = await recoverExistingPhotoDerivatives(petId, item.photoId);
+              if (recovered.success) { succeeded += 1; changed += 1; }
+              else failed += 1;
+            } catch { failed += 1; }
           } finally {
             abortController.current = null;
             processed += 1;

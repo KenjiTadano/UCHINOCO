@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { convertHeicToJpeg, extractExifDateTime, isHeicCandidate } from "@/lib/exif-date";
 import { parseTokyoLocalDateTime } from "@/lib/photo-timeline";
 import { hasMatchingImageSignature } from "@/lib/image-signature";
-import { createPhotoDerivatives } from "@/lib/photo-thumbnail";
+import { createPhotoDerivatives, type BrowserDerivativeIssue } from "@/lib/photo-thumbnail";
 import { PHOTO_IMAGE_DELIVERY } from "@/lib/photo-image-delivery";
 import { MAX_SELECTED_PHOTOS, PHOTO_UPLOAD_CONCURRENCY, PHOTO_UPLOAD_REQUEST_SIZE, photoUploadChunks } from "@/lib/photo-upload-batch";
 import { finalizePhotoUploads, preparePhotoUploads } from "../actions";
@@ -20,6 +20,8 @@ type SelectedPhoto = {
   file: File;
   thumbnail: Blob | null;
   preview: Blob | null;
+  thumbnailIssue: BrowserDerivativeIssue | null;
+  previewIssue: BrowserDerivativeIssue | null;
   previewUrl: string;
   takenAt: string;
   dateSource: "checking" | "exif" | "manual" | "none";
@@ -140,6 +142,8 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
             file,
             thumbnail,
             preview,
+            thumbnailIssue: thumbnail ? null : derivatives.thumbnailIssue ?? "signature_invalid",
+            previewIssue: preview ? null : derivatives.previewIssue ?? "signature_invalid",
             previewUrl,
             takenAt: takenAt ?? "",
             dateSource: takenAt ? "exif" : "none",
@@ -240,7 +244,7 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
         }
         duplicateCount += prepared.duplicateCount;
         failedCount += prepared.failedCount;
-        const uploadedPhotos: Array<{ clientId: string; storagePath: string; thumbnailPath: string | null; previewPath: string | null; contentHash: string }> = [];
+        const uploadedPhotos: Array<{ clientId: string; storagePath: string; thumbnailPath: string | null; previewPath: string | null; contentHash: string; clientThumbnailIssue: BrowserDerivativeIssue | null; clientPreviewIssue: BrowserDerivativeIssue | null }> = [];
         for (const group of photoUploadChunks(prepared.uploads, PHOTO_UPLOAD_CONCURRENCY)) {
           const results = await Promise.all(group.map(async (upload) => {
             const selectedPhoto = photoById.get(upload.clientId);
@@ -252,7 +256,10 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
               if (uploadError) return null;
               const thumbnailUploadError = selectedPhoto.thumbnail ? (await supabase.storage.from("pet-photo-thumbnails").uploadToSignedUrl(upload.thumbnailPath, upload.thumbnailToken, selectedPhoto.thumbnail, { contentType: "image/webp", cacheControl: PHOTO_IMAGE_DELIVERY.thumbnail.cacheControl }).catch(() => ({ error: true }))).error : true;
               const previewUploadError = selectedPhoto.preview && upload.previewPath && upload.previewToken ? (await supabase.storage.from("pet-photo-thumbnails").uploadToSignedUrl(upload.previewPath, upload.previewToken, selectedPhoto.preview, { contentType: "image/webp", cacheControl: PHOTO_IMAGE_DELIVERY.preview.cacheControl }).catch(() => ({ error: true }))).error : true;
-              return { clientId: upload.clientId, storagePath: upload.path, thumbnailPath: thumbnailUploadError ? null : upload.thumbnailPath, previewPath: previewUploadError ? null : upload.previewPath, contentHash: upload.contentHash };
+              return { clientId: upload.clientId, storagePath: upload.path, thumbnailPath: thumbnailUploadError ? null : upload.thumbnailPath, previewPath: previewUploadError ? null : upload.previewPath, contentHash: upload.contentHash,
+                clientThumbnailIssue: thumbnailUploadError ? selectedPhoto.thumbnailIssue ?? "upload_failed" : null,
+                clientPreviewIssue: previewUploadError ? selectedPhoto.previewIssue ?? (upload.previewToken ? "upload_failed" : "token_missing") : null,
+              };
             } catch { return null; }
           }));
           for (const result of results) {
@@ -263,6 +270,7 @@ export function PhotoUploadForm({ petId, returnTo, recentPhotos = [], allPhotosH
         if (uploadedPhotos.length > 0) {
           const finalized = await finalizePhotoUploads(petId, uploadedPhotos.map((upload) => ({
             storagePath: upload.storagePath, thumbnailPath: upload.thumbnailPath, previewPath: upload.previewPath,
+            clientThumbnailIssue: upload.clientThumbnailIssue, clientPreviewIssue: upload.clientPreviewIssue,
             takenAt: photoById.get(upload.clientId)?.takenAt || null, favorite: photoById.get(upload.clientId)?.favorite, contentHash: upload.contentHash,
           })));
           savedCount += finalized.savedCount;
