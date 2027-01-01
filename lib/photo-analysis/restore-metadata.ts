@@ -36,12 +36,18 @@ export async function restoreMetadataOnlyAnalysis(
       .order("created_at", { ascending: false }).limit(10);
     if (rows.error || !rows.data?.length) return false;
     const info = await supabase.storage.from("pet-photos").info(photo.storage_path);
-    if (info.error || !info.data) return false;
+    if (info.error || !info.data) {
+      console.info("photoMetadataRecoverySkipped", { analysisType, reason: "storage_info_unavailable" });
+      return false;
+    }
     const metadata = info.data as unknown as Record<string, unknown>;
     const proof = { createdAt: metadata.createdAt ?? metadata.created_at, lastModified: metadata.lastModified ?? metadata.last_modified, updatedAt: metadata.updatedAt ?? metadata.updated_at };
     const previous = rows.data.find((row) => canRecoverMetadataOnlyAnalysis(photo, row.source_fingerprint, row.created_at, proof)
       && (geometryRequired ? parseStoredGeometry(row.result) : parseStoredSemantic(row.result)));
-    if (!previous) return false;
+    if (!previous) {
+      console.info("photoMetadataRecoverySkipped", { analysisType, reason: "identity_or_payload_unproven" });
+      return false;
+    }
     // Ensure the photo was not concurrently modified during the Storage check.
     const fresh = await supabase.from("photos").select("storage_path,content_hash,updated_at")
       .eq("id", photo.id).eq("pet_id", work.pet_id).eq("uploader_user_id", userId).maybeSingle();
@@ -54,7 +60,10 @@ export async function restoreMetadataOnlyAnalysis(
       p_result_status: "success",
       p_result: previous.result,
     });
-    if (saved.error || !saved.data || typeof saved.data !== "object" || Array.isArray(saved.data)) return false;
+    if (saved.error || !saved.data || typeof saved.data !== "object" || Array.isArray(saved.data)) {
+      console.info("photoMetadataRecoverySkipped", { analysisType, reason: "save_unavailable" });
+      return false;
+    }
     const restored = saved.data.stored === true || saved.data.reason === "success_immutable";
     if (restored) console.info("photoMetadataAnalysisRecovered", { analysisType });
     return restored;

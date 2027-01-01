@@ -46,7 +46,31 @@ export async function findPhotoIntelligenceWork(supabase: SupabaseClient, userId
 
     const completed = new Set((results ?? []).map((row) => `${row.photo_id}|${row.analysis_type}|${row.analysis_version}|${row.source_fingerprint}`));
     const isCompleted = (candidate: IntakePhoto) => completed.has(`${candidate.id}|${PHOTO_INTELLIGENCE_SEMANTIC}|${PHOTO_INTELLIGENCE_VERSION}|${sourceFingerprint(candidate)}`) && completed.has(`${candidate.id}|${SUBJECT_GEOMETRY}|${SUBJECT_GEOMETRY_VERSION}|${sourceFingerprint(candidate)}`);
-    const photo = candidates.find((candidate) => !isCompleted(candidate));
+    // Prefer historical pairs, then finish existing geometry before starting
+    // new geometry. Recovery still verifies Storage and the current revision.
+    const historical = new Map<string, string[]>();
+    for (const row of results ?? []) {
+      if (row.result_status !== "success") continue;
+      if (!((row.analysis_type === PHOTO_INTELLIGENCE_SEMANTIC && row.analysis_version === PHOTO_INTELLIGENCE_VERSION) ||
+            (row.analysis_type === SUBJECT_GEOMETRY && row.analysis_version === SUBJECT_GEOMETRY_VERSION))) continue;
+      const key = row.photo_id + "|" + row.analysis_type;
+      const fingerprints = historical.get(key) ?? [];
+      fingerprints.push(row.source_fingerprint);
+      historical.set(key, fingerprints);
+    }
+    const hasHistory = (candidate: IntakePhoto, type: string) => {
+      const hash = candidate.content_hash;
+      if (!hash || !/^[0-9a-f]{64}$/.test(hash)) return false;
+      const prefix = "src1|" + candidate.storage_path + "|" + hash + "|";
+      return (historical.get(candidate.id + "|" + type) ?? []).some((key) =>
+        key.startsWith(prefix) && key !== sourceFingerprint(candidate));
+    };
+    const hasGeometry = (candidate: IntakePhoto) => completed.has(candidate.id + "|" + SUBJECT_GEOMETRY + "|" + SUBJECT_GEOMETRY_VERSION + "|" + sourceFingerprint(candidate));
+    const incomplete = candidates.filter((candidate) => !isCompleted(candidate));
+    const photo = incomplete.find((candidate) => hasHistory(candidate, PHOTO_INTELLIGENCE_SEMANTIC) &&
+      (hasGeometry(candidate) || hasHistory(candidate, SUBJECT_GEOMETRY)))
+      ?? incomplete.find(hasGeometry)
+      ?? incomplete[0];
     reusedCount += candidates.filter(isCompleted).length;
     if (photo) return { photo: { id: photo.id, pet_id: photo.pet_id }, reusedCount, geometryRequired: !completed.has(`${photo.id}|${SUBJECT_GEOMETRY}|${SUBJECT_GEOMETRY_VERSION}|${sourceFingerprint(photo)}`) };
     if (candidates.length < 200) return { photo: null, reusedCount };
