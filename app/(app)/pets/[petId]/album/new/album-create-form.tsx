@@ -30,7 +30,10 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
     }
   };
   const router = useRouter();
-  const [state, formAction, pending] = useActionState(boundAction, initialState);
+  const [actionResult, formAction, pending] = useActionState(boundAction, initialState);
+  // A dismissed terminal result must not permanently block a new intent.
+  const [dismissedResult, setDismissedResult] = useState<CreateAlbumState | null>(null);
+  const state = actionResult === dismissedResult ? initialState : actionResult;
   const [selected, setSelected] = useState<string>("3months");
   const [petSelection, setPetSelection] = useState("all");
   const [petIds, setPetIds] = useState(petOptions.map((pet) => pet.id));
@@ -70,6 +73,7 @@ export function AlbumCreateForm({ petId, petName, petOptions, backHref, services
 
   function cancelIntent() {
     if (executing.current) return;
+    setDismissedResult(actionResult);
     saveIntent(null);
     polls.current = 0;
     generationRetries.current = 0;
