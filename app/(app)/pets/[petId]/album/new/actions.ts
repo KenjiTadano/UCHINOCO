@@ -3,6 +3,7 @@
 import { hasMeaningfulEditorialText } from "@/lib/album-draft/editorial-density";
 
 import { redirect, unstable_rethrow } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { ALBUM_INTENT_TTL_MS } from "@/lib/album-readiness";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildSceneGroups } from "@/lib/photo-grouping/group";
@@ -276,6 +277,7 @@ async function generateAlbumDraft(petId: string, formData: FormData, timing: Ret
         const { data: cover } = await supabase.from("album_draft_covers").select("id").eq("draft_version_id", draft.id).maybeSingle();
         if (metadata?.generation_intent_key === intentKey && cover) {
           logAlbumAutoResume({ intentPresent: true, readinessStatus: "ready", eligibleReady: null, requiredEligible: requiredEligiblePhotos(setup.pageCount), autoResumeTriggered, generationStarted: false, generationCompleted: true, duplicateSuppressed: false });
+          revalidatePath(`/pets/${previous.pet_id}/album`);
           return { error: null, status: "complete", previewHref: `/pets/${previous.pet_id}/album/${previous.id}?view=preview` };
         }
         if (metadata?.generation_intent_key !== intentKey) return { error: "作成条件が変更されています。条件を確認してください。", status: "action_required" };
@@ -864,6 +866,7 @@ async function generateAlbumDraft(petId: string, formData: FormData, timing: Ret
   timing.end("16_redirect_preparation", 1);
   timing.finish("ready");
   logAlbumAutoResume({ intentPresent: Boolean(intentId), readinessStatus: "ready", eligibleReady, requiredEligible, autoResumeTriggered, generationStarted: true, generationCompleted: true, duplicateSuppressed: false });
+  revalidatePath(`/pets/${anchorPet.id}/album`);
   if (intentId) return { error: null, status: "complete", previewHref: `/pets/${anchorPet.id}/album/${album.id}?view=preview` };
   redirect(`/pets/${anchorPet.id}/album/${album.id}?view=preview`);
 }

@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
   ArrowRight,
-  ArrowUpDown,
   BookOpen,
   Heart,
   Image as ImageIcon,
@@ -18,6 +17,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getVerifiedRequestUser } from "@/lib/request-auth";
 import { traceAlbumLoad } from "@/lib/album-load-trace";
 import { AlbumListFilters } from "./_components/album-list-filters";
+import { AlbumCoverBook } from "./_components/album-cover-book";
+import { mapDraftCoverRow, resolveEffectiveCover } from "@/lib/album-persistence/cover";
+import { savedAlbumPresentation } from "@/lib/saved-album-presentation";
 import { loadPassiveCandidateSummary } from "@/lib/passive-album-candidate-server";
 import { currentTokyoMonth, deriveMonthlyAlbumLifecycle, monthlyStateLabel, previousTokyoMonth } from "@/lib/album-monthly-lifecycle";
 import { ANNUAL_ALBUM_VERSION, annualCandidateYear } from "@/lib/annual-album";
@@ -48,21 +50,6 @@ type PhotoRow = {
   created_at: string;
   timeline_at?: string;
 };
-
-const MONTH_ABBR = [
-  "JAN.",
-  "FEB.",
-  "MAR.",
-  "APR.",
-  "MAY.",
-  "JUN.",
-  "JUL.",
-  "AUG.",
-  "SEP.",
-  "OCT.",
-  "NOV.",
-  "DEC.",
-] as const;
 
 const FILTERS = [
   "すべて",
@@ -176,39 +163,32 @@ export default async function PetAlbumPage({ params }: Props) {
     supabase.rpc("get_search_facets", { p_pet_id: pet.id }),
   ]));
 
-  const shelfMonthResults = await traceAlbumLoad("list.shelf-months", () =>
-    Promise.all(
-      Array.from({ length: 8 }, (_, index) => {
-        const month = index + 1;
-        const nextMonth = month + 1;
-        const start = `${nowY}-${String(month).padStart(2, "0")}-01T00:00:00+09:00`;
-        const end = `${nowY}-${String(nextMonth).padStart(2, "0")}-01T00:00:00+09:00`;
-        return supabase
-          .from("photos")
-          .select("id, pet_id, storage_path, thumbnail_path, taken_at, created_at, timeline_at")
-          .eq("pet_id", pet.id)
-          .gte("timeline_at", start)
-          .lt("timeline_at", end)
-          .order("timeline_at", { ascending: false })
-          .limit(1);
-      }),
-    ),
-  );
-
   const albumList = (albumsResult.data ?? []) as AlbumRow[];
   const albumIds = albumList.map((a) => a.id);
   const activeDraftResult = albumIds.length
     ? await supabase
         .from("album_draft_versions")
-        .select("album_id, status, generation_metadata")
+        .select("id, album_id, status, generation_metadata")
         .in("album_id", albumIds)
         .eq("is_active", true)
-        .in("status", ["ready", "editing"])
     : { data: [], error: null };
-  const activeDraftAlbumIds = new Set((activeDraftResult.data ?? []).map((draft) => draft.album_id));
-  const annualAlbumIds = new Set((activeDraftResult.data ?? []).filter((draft) => {
+  const activeDrafts = activeDraftResult.data ?? [];
+  const draftByAlbum = new Map(activeDrafts.map((draft) => [draft.album_id, draft]));
+  const activeDraftAlbumIds = new Set(activeDrafts.filter((draft) => ["ready", "editing"].includes(draft.status)).map((draft) => draft.album_id));
+  const coverResult = activeDrafts.length
+    ? await supabase
+        .from("album_draft_covers")
+        .select("id,draft_version_id,ai_photo_id,user_photo_id,ai_title,user_title,ai_subtitle,user_subtitle,ai_template_id,user_template_id,ai_color_id,user_color_id,revision,client_seq")
+        .in("draft_version_id", activeDrafts.map((draft) => draft.id))
+        .eq("cover_type", "front")
+    : { data: [], error: null };
+  const coverByDraft = new Map((coverResult.data ?? []).map((row) => [
+    row.draft_version_id,
+    resolveEffectiveCover(mapDraftCoverRow(row as unknown as Record<string, unknown>)),
+  ]));
+  const annualAlbumIds = new Set(activeDrafts.filter((draft) => {
     const metadata = draft.generation_metadata as Record<string, unknown> | null;
-    return metadata?.annual_candidate_version === ANNUAL_ALBUM_VERSION;
+    return activeDraftAlbumIds.has(draft.album_id) && metadata?.annual_candidate_version === ANNUAL_ALBUM_VERSION;
   }).map((draft) => draft.album_id));
   const candidateAlbum = albumList.find((album) => activeDraftAlbumIds.has(album.id) && monthKeyFromIso(album.period_from, album.created_at) === currentMonth.key);
   const previousMonthHasAlbum = albumList.some((album) => monthKeyFromIso(album.period_from, album.created_at) === previousMonth.key);
@@ -259,10 +239,20 @@ export default async function PetAlbumPage({ params }: Props) {
     }
   }
 
+  const savedBooks = albumList.map((album) => {
+    const draft = draftByAlbum.get(album.id);
+    const cover = draft ? coverByDraft.get(draft.id) : undefined;
+    return {
+      album,
+      cover,
+      presentation: savedAlbumPresentation(album, cover, firstPhotoByAlbum.get(album.id), draft?.generation_metadata),
+    };
+  });
+
   const coverPhotoIds = Array.from(
     new Set(
-      albumList
-        .map((a) => a.cover_photo_id ?? firstPhotoByAlbum.get(a.id) ?? null)
+      savedBooks
+        .map((book) => book.presentation.photoId)
         .filter((id): id is string => Boolean(id)),
     ),
   );
@@ -276,14 +266,12 @@ export default async function PetAlbumPage({ params }: Props) {
 
   const monthPhotos = (monthPhotosResult.data ?? []) as PhotoRow[];
   const recentPhotos = (recentPhotosResult.data ?? []) as PhotoRow[];
-  const yearPhotos = shelfMonthResults.flatMap((result) => (result.data ?? []) as PhotoRow[]);
   const favoritePhotos = (favoritePhotosResult.data ?? []) as PhotoRow[];
   const coverPhotos = (coverPhotosResult.data ?? []) as PhotoRow[];
 
   const images = await traceAlbumLoad("list.image-urls", () => createListImageUrls(supabase, [
     ...monthPhotos,
     ...recentPhotos,
-    ...yearPhotos,
     ...favoritePhotos,
     ...coverPhotos,
   ]));
@@ -298,34 +286,9 @@ export default async function PetAlbumPage({ params }: Props) {
   }
 
   const candidateCoverId = candidateAlbum
-    ? candidateAlbum.cover_photo_id ?? firstPhotoByAlbum.get(candidateAlbum.id) ?? null
+    ? savedBooks.find((book) => book.album.id === candidateAlbum.id)?.presentation.photoId ?? null
     : null;
   const heroCoverUrl = (candidateCoverId ? coverUrlByPhotoId.get(candidateCoverId) : null) ?? urlOf(monthPhotos[0] ?? recentPhotos[0] ?? null);
-  const photoByMonth = new Map<string, PhotoRow>();
-  for (const photo of yearPhotos) {
-    const key = monthKeyFromIso(photo.timeline_at, photo.created_at);
-    if (!photoByMonth.has(key)) photoByMonth.set(key, photo);
-  }
-
-  // Design: JAN–AUG books + current-month add slot
-  const shelfMonths = Array.from({ length: 8 }, (_, i) => {
-    const month = i + 1;
-    const key = `${nowY}-${String(month).padStart(2, "0")}`;
-    const photo = photoByMonth.get(key);
-    const album = albumList.find(
-      (item) => monthKeyFromIso(item.period_from, item.created_at) === key,
-    );
-    return {
-      key,
-      abbr: MONTH_ABBR[month - 1],
-      monthLabel: `${month}月`,
-      yearLabel: String(nowY),
-      src: urlOf(photo),
-      href: album ? `/pets/${pet.id}/album/${album.id}` : createHref,
-      isCurrent: false,
-    };
-  });
-
   const photoCount = photoCountResult.count ?? 0;
   const favoriteCount = favoriteCountResult.count ?? 0;
   const monthCount = monthCountResult.count ?? 0;
@@ -412,29 +375,6 @@ export default async function PetAlbumPage({ params }: Props) {
       filterKeys: ["すべて", "お気に入り"],
     });
   }
-  for (const album of albumList) {
-    const coverId =
-      album.cover_photo_id ?? firstPhotoByAlbum.get(album.id) ?? null;
-    const lifecycle = deriveMonthlyAlbumLifecycle({
-      photoCount: photoCountByAlbum.get(album.id) ?? 0,
-      hasDraft: activeDraftAlbumIds.has(album.id),
-      accepted: acceptedAlbumIds.has(album.id) || album.status === "ready",
-      ordered: orderedAlbumIds.has(album.id) || album.status === "ordered",
-      finalized: finalizedAlbumIds.has(album.id),
-    });
-    listCards.push({
-      key: `album:${album.id}`,
-      label: annualAlbumIds.has(album.id) ? `${monthKeyFromIso(album.period_from, album.created_at).slice(0, 4)} · YEAR IN REVIEW` : album.title || "アルバム",
-      count: photoCountByAlbum.get(album.id) ?? 0,
-      href: activeDraftAlbumIds.has(album.id)
-        ? `/pets/${pet.id}/album/${album.id}?view=complete`
-        : `/pets/${pet.id}/album/${album.id}`,
-      src: coverId ? coverUrlByPhotoId.get(coverId) ?? null : null,
-      statusLabel: annualAlbumIds.has(album.id) ? `年間アルバム · ${monthlyStateLabel(lifecycle.state)}` : monthlyStateLabel(lifecycle.state),
-      filterKeys: ["すべて"],
-      monthKey: annualAlbumIds.has(album.id) ? `${monthKeyFromIso(album.period_from, album.created_at).slice(0, 4)}-98` : monthKeyFromIso(album.period_from, album.created_at),
-    });
-  }
   listCards.sort((left, right) => (right.monthKey ?? "0000-00").localeCompare(left.monthKey ?? "0000-00"));
   const facetCards = (facets?.words ?? [])
     .slice()
@@ -499,6 +439,65 @@ export default async function PetAlbumPage({ params }: Props) {
           />
         ) : null}
       </header>
+
+      <section aria-labelledby="album-shelf-heading" className="album-section">
+        <div className="album-section-head">
+          <h2 id="album-shelf-heading" className="album-section-title">
+            <span className="album-section-icon"><BookOpen {...ICON} /></span>
+            フォトブックコレクション
+          </h2>
+          {isOwner ? (
+            <Link href={createHref} className="album-section-more ds-focus inline-flex items-center gap-1 min-h-11">
+              <Plus {...ICON} /> 新規作成
+            </Link>
+          ) : null}
+        </div>
+        {albumsResult.error ? (
+          <p role="alert" className="app-error">アルバム一覧を取得できませんでした。再読み込みしてください。</p>
+        ) : savedBooks.length === 0 ? (
+          <p className="album-list-empty">作成したフォトブックがここに並びます。</p>
+        ) : (
+          <>
+            <p className="album-sort-hint">作成日が新しい順{savedBooks.length === 40 ? " · 最新40冊" : ""}</p>
+            {coverResult.error || activeDraftResult.error ? <p role="alert" className="app-error text-xs">一部の表紙情報を取得できませんでした。</p> : null}
+            <ul className="grid grid-cols-2 gap-3 list-none p-0 m-0">
+              {savedBooks.map(({ album, cover, presentation }) => {
+                const lifecycle = deriveMonthlyAlbumLifecycle({
+                  photoCount: photoCountByAlbum.get(album.id) ?? 0,
+                  hasDraft: activeDraftAlbumIds.has(album.id),
+                  accepted: acceptedAlbumIds.has(album.id) || album.status === "ready",
+                  ordered: orderedAlbumIds.has(album.id) || album.status === "ordered",
+                  finalized: finalizedAlbumIds.has(album.id),
+                });
+                const href = `/pets/${pet.id}/album/${album.id}${activeDraftAlbumIds.has(album.id) ? "?view=preview" : ""}`;
+                return (
+                  <li key={album.id} className="min-w-0">
+                    <Link href={href} prefetch={false} className="ds-focus flex flex-col h-full p-3 gap-2 rounded-xl bg-white text-inherit no-underline shadow-sm" aria-label={`${presentation.title}を開く`}>
+                      <div className="flex justify-center items-center rounded-lg bg-[var(--surface-warm)] p-2">
+                        <div className="w-full max-w-[132px]">
+                          <AlbumCoverBook
+                            coverSrc={presentation.photoId ? coverUrlByPhotoId.get(presentation.photoId) ?? null : null}
+                            titleMain={presentation.coverTitle}
+                            titlePrefix=""
+                            dateLabel={presentation.subtitle}
+                            label={`${presentation.title}の表紙`}
+                            size="thumbnail"
+                            templateId={cover?.templateId}
+                            colorId={cover?.colorId}
+                          />
+                        </div>
+                      </div>
+                      <span className="text-sm font-semibold break-words">{presentation.title}</span>
+                      <span className="text-xs text-muted">{presentation.createdLabel}{presentation.bodyPages ? ` · 本文${presentation.bodyPages}P` : ""}</span>
+                      <span className="text-xs text-brand-terracotta">{monthlyStateLabel(lifecycle.state)}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </section>
 
       {photoCount === 0 ? (
         <section className="album-empty" aria-labelledby="album-empty-heading">
@@ -571,89 +570,14 @@ export default async function PetAlbumPage({ params }: Props) {
             </span>
           </section>
 
-          <section aria-labelledby="album-shelf-heading" className="album-section">
-            <div className="album-section-head">
-              <h2 id="album-shelf-heading" className="album-section-title">
-                <span className="album-section-icon">
-                  <BookOpen {...ICON} />
-                </span>
-                フォトブックコレクション
-              </h2>
-              <a href="#album-list-heading" className="album-section-more ds-focus">
-                すべて見る →
-              </a>
-            </div>
-            <div className="album-shelf-scene">
-              <img
-                src="/album/collection_shelf_band.jpg"
-                alt=""
-                className="album-shelf-plate"
-              />
-              <ul className="album-shelf-books">
-                {shelfMonths.map((item) => (
-                  <li key={item.key} className="album-shelf-col">
-                    <Link
-                      href={item.href}
-                      className={`album-month-book ds-focus${item.src ? " has-photo" : ""}`}
-                      aria-label={`${item.monthLabel}のフォトブック`}
-                    >
-                      {item.src ? (
-                        <span className="album-month-photo">
-                          <Image
-                            src={item.src}
-                            alt=""
-                            fill
-                            sizes="50px"
-                            unoptimized
-                            className="object-cover"
-                          />
-                        </span>
-                      ) : null}
-                      <img
-                        src="/album/monthly_book_blank_cover.png"
-                        alt=""
-                        className="album-month-shell"
-                      />
-                      <span className="album-month-abbr">{item.abbr}</span>
-                    </Link>
-                    <p className="album-month-label">
-                      <span>{item.monthLabel}</span>
-                      <span>{item.yearLabel}</span>
-                    </p>
-                  </li>
-                ))}
-                <li className="album-shelf-col">
-                  <Link
-                    href={createHref}
-                    className="album-month-slot ds-focus"
-                    aria-label="今月の一冊を作る"
-                  >
-                    <span className="album-month-plus" aria-hidden="true">
-                      <Plus size={14} strokeWidth={2.2} />
-                    </span>
-                    <span className="album-month-slot-text">今月の一冊</span>
-                  </Link>
-                  <p className="album-month-label is-current">
-                    <span>{nowM}月</span>
-                    <span>{nowY}</span>
-                  </p>
-                </li>
-              </ul>
-            </div>
-          </section>
-
           <section aria-labelledby="album-list-heading" className="album-section">
             <div className="album-section-head">
               <h2 id="album-list-heading" className="album-section-title">
                 <span className="album-section-icon">
                   <Images {...ICON} />
                 </span>
-                アルバム一覧
+                アルバム作成候補・写真の分類
               </h2>
-              <p className="album-sort-hint">
-                <ArrowUpDown size={12} strokeWidth={1.7} aria-hidden="true" />
-                撮影日が新しい順
-              </p>
             </div>
 
             <AlbumListFilters filters={[...FILTERS]} cards={listCards} />
